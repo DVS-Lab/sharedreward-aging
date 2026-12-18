@@ -38,3 +38,10 @@ class Review(unittest.TestCase):
                     [dict(row, unit="wrong")], [dict(row, fov=.2)]):
             with self.assertRaises(ValueError):
                 review["read_region"](bad, "test")
+
+    def test_native_area(self):
+        import numpy as np
+        areas = runpy.run_path(str(ROOT / "code/cifti/review-pilot"))["areas_for_run"]
+        v = areas(np.array([3., 5., 8.]), np.array([True, False, True]),
+                  np.array([True, True, False]), np.array([1., 0., .5]))
+        np.testing.assert_allclose(v, [16, 11, 8, 5, 7])
