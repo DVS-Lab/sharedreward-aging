@@ -1,0 +1,213 @@
+#!/usr/bin/env python3
+"""Pilot baseline FWHM and a mask sensitivity check; never smooth or select models."""
+import argparse
+import json
+import os
+from pathlib import Path
+import runpy
+import sys
+from statistics import median
+
+import nibabel as nb
+import numpy as np
+
+ROOT = Path(__file__).resolve().parents[2]
+HERE = ROOT / "code/cifti"
+sys.path[:0] = [str(ROOT.parent / "rf1-sra-sharedreward/code/cifti"), str(HERE)]
+from guards import (RF, BASE, check, digest, location, lock, project, rows, signature, table,
+                    transaction, verified, write)
+from cohort import KEEP, resolve
+from dense import LEFT, RIGHT, axes, components, estimate, fingerprint, quality
+from inspect_runs import unit, surfaces
+
+
+def inputs(base, rf, cfg, count):
+    inv = base / "inventory"
+    report = base / "review" / f"v2-older-{count}"
+    select = runpy.run_path(str(HERE / "review-pilot"))["select"]
+    versions = {}
+    jobs = []
+
+    def seal(p):
+        if str(p) not in versions:
+            verified(p)
+            versions[str(p)] = digest(p / "complete.json")
+
+    seal(inv)
+    seal(report)
+    runs = select(rows(inv / "pilot.tsv"), count)
+    keys = [unit(r) for r in runs]
+    check(keys == [unit(r) for r in select(resolve(KEEP, cfg["seed"]), count)]
+          == [r["unit"] for r in rows(report / "vmpfc.tsv")], "pilot membership mismatch")
+    for r in runs:
+        u = unit(r)
+        older = r["dataset"] == "ds003745"
+        folder = (base if older else rf) / "ribbon-proxy" / u
+        qc = folder if older else rf / "phase" / u / "coverage"
+        seal(folder)
+        seal(qc)
+        if older:
+            cert = base / "preprocessing-checks" / r["subject"]
+            seal(cert)
+            path = base / "preprocessing" / r["subject"] / f'audit-{r["run"]}.json'
+            check(path == path.resolve() and digest(path) ==
+                  json.loads((cert / "outputs.json").read_text())[str(path)], "changed run audit")
+            r.update(json.loads(path.read_text()))
+        src = json.loads((folder / "sources.json").read_text())
+        for f in [Path(r["cifti"]), *surfaces(r).values()]:
+            check(digest(f) == src[str(f)], "changed CIFTI or surface")
+        if not older:
+            path = qc / "support.dscalar.nii"
+            check(digest(path) == src[str(path)], "changed RF1 signal map")
+        check(unit(r) == u and r["axis"] and r["axis"] == runs[0]["axis"], "different axis or unit")
+        jobs.append((r, folder, qc))
+    return jobs, versions
+
+
+def axis_estimates(y, good, spec):
+    vals = estimate(y, good, spec)
+    for axis, (edges, dist) in spec.items():
+        n = int(np.count_nonzero(good[edges].all(1) & (dist > 0)))
+        yield axis, n, vals[axis]
+
+
+def measure(r, folder, qc):
+    old = json.loads((qc / "coverage.json").read_text())
+    check(old["mode"] == "signal_proxy_only", "unexpected baseline source")
+    img = nb.load(r["cifti"])
+    t, b = axes(img, True)
+    check(fingerprint(b) == r["axis"] and len(t) == int(r["n"])
+          and abs(t.step - float(r["tr"])) < 1e-5, "changed input axes")
+    y = img.get_fdata(dtype=np.float32)
+    ok = quality(y)[4]
+    proxy = nb.load(folder / "proxy.dscalar.nii")
+    check(proxy.header.get_axis(1) == b, "unaligned ribbon proxy")
+    labels = list(proxy.header.get_axis(0).name)
+    mask = proxy.get_fdata()[labels.index("brain")]
+    vm = proxy.get_fdata()[labels.index("vmPFC")] >= .5
+    check(np.isfinite(mask).all() and vm.any() and b.surface_mask[vm].all(), "invalid proxy")
+    for name, sl, weights, spec in components(b, surfaces(r)):
+        cortex = name in (LEFT, RIGHT)
+        gates = {"signal": ok[sl], "overlap50": ok[sl] & (mask[sl] >= .5)}
+        if cortex:
+            gates.update(vm_signal=gates["signal"] & vm[sl], vm_overlap50=gates["overlap50"] & vm[sl])
+        for gate, valid in gates.items():
+            for axis, n, value in axis_estimates(y[:, sl], valid, spec):
+                if gate == "signal":
+                    prior = old["metrics"][name]["baseline_mm"][axis]
+                    check(prior == value or (prior is not None and value is not None
+                          and abs(prior - value) < 1e-5), "baseline differs from original diagnostic")
+                yield dict(dataset=r["dataset"], subject=r["subject"], run=r["run"],
+                           structure=name.removeprefix("CIFTI_STRUCTURE_"), axis=axis, gate=gate,
+                           n_edges=n, locations=int(valid.sum()), measure=float(weights[valid].sum()),
+                           units="mm2" if cortex else "mm3", fwhm_mm=value,
+                           status="under_40_edges" if n < 40 else "unresolved" if value is None
+                           else "under_100_edges" if n < 100 else "estimated")
+
+
+def summarize(data):
+    keys = ("dataset", "structure", "axis", "gate")
+    groups = {}
+    for r in data:
+        groups.setdefault(tuple(r[k] for k in keys), []).append(r)
+    for key, records in sorted(groups.items()):
+        subjects = {}
+        vals = []
+        for r in records:
+            if r["fwhm_mm"] is not None:
+                subjects.setdefault(r["subject"], []).append(r["fwhm_mm"])
+                vals.append(r["fwhm_mm"])
+        yield dict(zip(keys, key), runs=len(records), estimable=len(vals), people=len(subjects),
+                   min_edges=min(r["n_edges"] for r in records),
+                   run_median=median(vals) if vals else None,
+                   run_min=min(vals, default=None), run_max=max(vals, default=None),
+                   participant_median=median([median(x) for x in subjects.values()]) if vals else None)
+
+
+def plot(d, data, jobs):
+    os.environ["MPLCONFIGDIR"] = str(d / "mpl")
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    from matplotlib.lines import Line2D
+
+    fig, axs = plt.subplots(1, 2, sharex=True, sharey=True, figsize=(10.8, 6.1))
+    fig.subplots_adjust(left=.22, right=.965, top=.74, bottom=.19, wspace=.08)
+    ink, colors = "#203349", {"rf1": "#096b78", "ds003745": "#b14b21"}
+    fig.text(.025, .924, "Baseline cortical smoothness", fontsize=20, weight="bold", color=ink)
+    fig.text(.025, .862, "Shared Reward pilot   /   No added smoothing   /   One row per retained run",
+             color="#455f74", fontsize=12)
+    labels = []
+    for i, (r, _, _) in enumerate(jobs):
+        color = colors[r["dataset"]]
+        dataset = "RF1" if r["dataset"] == "rf1" else "ds003745"
+        labels.append(f"{dataset}   {r['subject']}   /   {r['run']}")
+        for ax, side in zip(axs, ("LEFT", "RIGHT")):
+            pair = {v["gate"]:v["fwhm_mm"] for v in data if v["subject"] == r["subject"]
+                    and v["dataset"] == r["dataset"] and v["run"] == r["run"]
+                    and v["structure"] == "CORTEX_" + side}
+            a, b = pair["signal"], pair["overlap50"]
+            check(a is not None and b is not None, "missing cortical estimate")
+            if i and r["subject"] != jobs[i-1][0]["subject"]:
+                ax.axhline(i-.5, color="#d9e2e9", lw=.85)
+            ax.scatter(a, i, s=100, facecolor="white", edgecolor=color, linewidth=1.8, zorder=3)
+            ax.scatter(b, i, s=22, color=color, zorder=4)
+            ax.annotate(f"{a:.2f}", (max(a,b), i), (10,0), textcoords="offset points",
+                        ha="left", va="center", color=ink, fontsize=10)
+    axs[0].set_yticks(range(len(labels)), labels, fontsize=10)
+    for tick, job in zip(axs[0].get_yticklabels(), jobs):
+        tick.set_color(colors[job[0]["dataset"]])
+    lo, hi = axs[0].get_xlim()
+    for ax, side in zip(axs, ("Left cortex", "Right cortex")):
+        ax.set_title(side, color=ink, weight="bold", fontsize=13, pad=12)
+        ax.set_ylim(len(labels)-.5, -.5)
+        ax.set_xlim(min(3.55, lo-.08), max(6.28, hi+.35))
+        ax.tick_params(length=0, pad=8, color=ink)
+        ax.grid(axis="x", color="#e6ebef", lw=.8)
+        ax.spines[:].set_visible(False)
+        ax.set_xlabel("Estimated FWHM (mm)", color=ink, labelpad=8)
+    fig.legend(handles=[
+        Line2D([], [], linestyle="none", marker="o", ms=9, mec=ink, mfc="white",
+               label="All varying, positive-mean signal (labeled)"),
+        Line2D([], [], linestyle="none", marker="o", ms=5, color=ink,
+               label="Also requiring ≥50% static mask overlap")],
+        loc="lower center", bbox_to_anchor=(.5,.01), ncol=2, frameon=False)
+    fig.savefig(d / "cortex.png", dpi=165)
+    plt.close(fig)
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--config", type=Path, required=True)
+    p.add_argument("--older-count", type=int, required=True, choices=(1, 2))
+    p.add_argument("--pilot", action="store_true")
+    p.add_argument("--resume", action="store_true")
+    args = p.parse_args()
+    os.umask(0o077)
+    cfg = json.loads(args.config.read_text())
+    check(Path(cfg["rf1_root"]) == RF == BASE / "rf1-sra-sharedreward" and
+          ROOT == BASE / "sharedreward-aging" and cfg["seed"] == 20261217, "Linux2 pilot only")
+    meta = [project(RF, RF.name), project(ROOT, ROOT.name)]
+    base = location(ROOT, cfg)
+    jobs, versions = inputs(base, location(RF, cfg), cfg, args.older_count)
+    if not args.pilot:
+        return print("Verified inputs for", len(jobs), "retained runs; no writes.")
+    dest = base / "review"
+    key = signature([versions, digest(__file__), digest(HERE / "review-pilot"), [m["code"] for m in meta]])
+
+    def render(d):
+        data = []
+        for job in jobs:
+            data.extend(measure(*job))
+            print("Verified baseline:", unit(job[0]), flush=True)
+        table(d / "estimates.tsv", data)
+        table(d / "summary.tsv", list(summarize(data)))
+        write(d / "sources.json", dict(records=versions, revisions=[m["sha"] for m in meta]))
+        plot(d, data, jobs)
+
+    with lock(dest):
+        transaction(dest / f"baseline-{args.older_count}", key, render, args.resume)
+
+
+if __name__ == "__main__":
+    main()

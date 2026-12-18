@@ -52,3 +52,17 @@ class Review(unittest.TestCase):
         self.assertEqual(median(np.array([30., 10., 20.]), np.array([4., 1., 1.])), 30.)
         with self.assertRaises(ValueError):
             median(np.array([1., 3.]), np.array([1., -1.]))
+
+    def test_baseline_summary(self):
+        import numpy as np
+        tool = runpy.run_path(str(ROOT / "code/cifti/review-baseline"))
+        data = [dict(subject=s, dataset="fixture", structure="CORTEX_LEFT", axis="mesh",
+                     gate="signal", n_edges=100, fwhm_mm=v)
+                for s, v in zip("aabc", [3, 4, 6, None])]
+        row, = tool["summarize"](data)
+        self.assertEqual((row["runs"], row["estimable"], row["people"]), (4, 3, 2))
+        self.assertEqual((row["run_median"], row["participant_median"]), (4, 4.75))
+        valid = np.arange(42) < 40
+        edges = np.array([[i,i+1] for i in range(41)])
+        result, = tool["axis_estimates"](np.zeros((5,42)), valid, {"x": (edges, np.ones(41))})
+        self.assertEqual(result, ("x", 39, None))

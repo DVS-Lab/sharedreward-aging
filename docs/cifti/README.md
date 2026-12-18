@@ -132,6 +132,20 @@ For older pilots with retained working files, native.tsv measures the same signa
 
 The separate `review/signal-1/signal.tsv` splits vmPFC vertices by static mask fraction (<0.5 vs ≥0.5) as a diagnostic only. Report surface-area-weighted medians among finite, positive-mean, varying unsmoothed CIFTI series. Temporal SNR is time mean / sample SD before modeling. Compare within runs, not raw intensity units across acquisitions. Empty groups are blank. Do not transfer this split to exclusion lists. Use --older-count 2 after the second review to include its eligible run.
 
+## Baseline smoothness review (no smoothing or model fitting)
+
+After the corresponding review-pilot, use the same environment. Count 1 compares 7 RF1 runs with 2 runs from the first older reconstruction. Count 2 requires the verified second reconstruction and its retained run (10 runs total). Never mix a provisional and a complete report.
+
+```bash
+baseline=(python -B code/cifti/review-baseline --config code/cifti/example.json)
+"${baseline[@]}" --older-count 1
+"${baseline[@]}" --older-count 1 --pilot --resume
+# After the second participant passes review and the 10-run diagnostics finish:
+# "${baseline[@]}" --older-count 2 --pilot --resume
+```
+
+Private `$out/review/baseline-1/` (or `baseline-2/`): cortex.png, estimates.tsv and summary.tsv. The tool verifies original CIFTI and subject-specific midthickness checksums. Temporally demeaned neighboring correlations on native subject geometry in fsLR correspondence give Gaussian-equivalent FWHM (mm), not a smoothing kernel or a residual estimate. Volumetric neighbors stay within labels and axes. There is no pooled volume FWHM. Estimates using positive, varying, finite series (signal) must reproduce the saved diagnostics. For sensitivity, overlap50 additionally requires both endpoints to have ≥50% static mask overlap. vm_ gates restrict edges to the cortical vmPFC parcel. Surface and volume mask sources differ; these checks do not certify signal or impose exclusions. Fewer than 40 edges or invalid estimates are blank, 40–99 are flagged descriptively. Small parcels can be unstable even above that count. Participant summaries use the median of each person's available runs before taking the dataset median. These deliberately selected participants cannot determine a population difference or a smoothing target.
+
 ## Later, after measurement support is verified
 
 Read rf1-sra-sharedreward/docs/cifti/README.md for required geometry and reviewed support sidecars. Neither signal-only maps nor the static ribbon proxy certify pre-fill support. Exact replay, inclusion policy and the second older anatomy review remain pending. Use a fresh version for changed support. Do not launch a second reconstruction just because config changed; separately verified sources need manual matching. The isolated copies above solve container visibility for the diagnostic only, not for participant smoothing.
