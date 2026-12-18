@@ -1,0 +1,19 @@
+{
+  "rf1_root": "/ZPOOL/data/projects/rf1-sra-sharedreward",
+  "version": "engineering-v3",
+  "seed": 20261217,
+  "production": false,
+  "final_target_mm": null,
+  "diagnostic_target_mm": 5,
+  "tolerance_mm": 0.35,
+  "max_iterations": 5,
+  "threads": 2,
+  "fs_license": "/ZPOOL/data/tools/licenses/fs_license.txt",
+  "image": "/ZPOOL/data/tools/fmriprep-25.2.5.simg",
+  "templateflow": "/ZPOOL/data/tools/templateflow",
+  "nprocs": 8,
+  "mem_mb": 32000,
+  "minimum_free_gb": 100,
+  "independent_rois": {},
+  "support_root": null
+}
