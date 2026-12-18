@@ -1,0 +1,120 @@
+#!/usr/bin/env python3
+"""Audit only sealed, proxy-only participant stages; reject missing or mixed variants."""
+from pathlib import Path
+import argparse
+import json
+import sys
+import numpy as np
+import nibabel as nb
+
+ROOT = Path(__file__).resolve().parents[2]
+LIB = ROOT.parent / "rf1-sra-sharedreward/code/cifti"
+sys.path.insert(0, str(LIB))
+from guards import check, digest, location, rows, verified, RF, BASE
+from inspect_runs import unit
+
+
+def read(p):
+    return json.loads(p.read_text())
+
+
+def values(p, b, names):
+    im = nb.load(p)
+    check(im.header.get_axis(1) == b and list(im.header.get_axis(0).name) == names, "label or geometry mismatch")
+    return im.get_fdata()
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--variant", choices=("original","adaptive","checks"), required=True)
+    args = p.parse_args()
+    cfg = read(Path(__file__).with_name("example.json"))
+    base, rf = location(ROOT,cfg), location(RF,cfg)
+    check(ROOT == BASE/"sharedreward-aging", "Linux2 only")
+    verified(base/"inventory")
+    runs = [r for r in rows(base/"inventory/pilot.tsv") if r["selection"]]
+    check(len({unit(r) for r in runs}) == len(runs) == 10, "pilot membership")
+    masks = {}
+    b = None
+    for r in runs:
+        u = unit(r)
+        target = base/"technical-v1/checks"/u
+        verified(target)
+        record = read(target/"evidence.json")
+        for k,v in record["nuisance"]["hashes"].items():
+            check(digest(k)==v, "changed nuisance source")
+        f = nb.load(target/"proxy-only.dscalar.nii")
+        if b is None:
+            b = f.header.get_axis(1)
+        check(f.header.get_axis(1) == b, "inconsistent support axis")
+        masks[u] = f.get_fdata()[0] == 1
+    for dataset in ("rf1","ds003745","pooled"):
+        # Across-run counts, not a variable-N group model.
+        a = np.stack([x for k,x in masks.items() if dataset=="pooled" or k.startswith(dataset+"_")])
+        print(dataset,"runs",len(a),"proxy locations at 90/95/98/100%",
+              [int((a.mean(0)>=cut).sum()) for cut in (.9,.95,.98,1.)],"of",len(b))
+    if args.variant == "checks":
+        return
+    if args.variant == "adaptive":
+        from collections import Counter
+        status = Counter()
+        for u in masks:
+            target=base/"technical-v1/smoothing"/u
+            verified(target)
+            check(read(target/"verification.json")["achieved_remeasured"],"missing remeasurement")
+            for rec in read(target/"smoothing.json").values():
+                status[rec["status"]] += 1
+        print("Adaptive component statuses, not a policy decision:",dict(status))
+    for family, owner in (("phase",rf),("fulltrial",base)):
+        groups = {}
+        model=owner/"technical-v1"/args.variant/family
+        labels=None
+        residuals=[]
+        for r in runs:
+            if family=="phase" and r["dataset"]!="rf1":
+                continue
+            u=unit(r)
+            who=u.rsplit("_run-",1)[0]
+            stage=model/"L1"/u
+            verified(stage)
+            names=read(owner/family/u/"design/design-audit.json")["names"]
+            names=[f"{i}: {n}" for i,n in enumerate(names,1)]
+            check(labels is None or names==labels,"contrast order")
+            labels=names
+            valid=values(stage/"valid.dscalar.nii",b,names)==1
+            var=values(stage/"varcope.dscalar.nii",b,names)
+            check(not valid[:,~masks[u]].any() and np.array_equal(valid,np.isfinite(var)&(var>0)),
+                  "invalid L1 support")
+            info=read(stage/"film.json")
+            residuals.append([info["stats"]["CIFTI_STRUCTURE_CORTEX_"+s]["residual_mm"]["mesh"]
+                              for s in ("LEFT","RIGHT")])
+            groups.setdefault(who,[]).append(stage)
+        print(family,"median run residual cortex L/R mm",np.nanmedian(np.array(residuals,float),axis=0))
+        sums = 0
+        support = True
+        for who, paths in groups.items():
+            target=model/"L2"/who
+            verified(target)
+            check(set(read(target/"runs.json")) == set(map(str,paths)), "wrong run list")
+            effect=values(target/"cope.dscalar.nii",b,names)
+            var=values(target/"varcope.dscalar.nii",b,names)
+            full=values(target/"run_count.dscalar.nii",b,names)==len(paths)
+            check(np.array_equal(full,np.isfinite(effect)&np.isfinite(var)&(var>0)),"L2 support lost")
+            sums=sums+np.where(full,effect,0)
+            support=support & full
+        print(family,"verified L1/L2:",sum(map(len,groups.values())),len(groups))
+        if family=="fulltrial":
+            target=model/"L3-descriptive"
+            verified(target)
+            order=rows(target/"order.tsv")
+            check([r["id"] for r in order]==sorted(groups) and len(groups)==6,"L3 order")
+            support[[6,7,8,19,20,21]]=False
+            mean=values(target/"descriptive.dscalar.nii",b,names)
+            check(np.array_equal(values(target/"common.dscalar.nii",b,names)==1,support)
+                  and np.array_equal(np.isfinite(mean),support)
+                  and np.allclose(mean[support],sums[support]/6,rtol=1e-6,atol=1e-7),"L3 mean/support")
+            print("Verified descriptive N=6; COPE10 valid locations:",int(support[9].sum()))
+
+
+if __name__ == "__main__":
+    main()
