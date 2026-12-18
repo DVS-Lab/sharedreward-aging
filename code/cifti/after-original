@@ -14,7 +14,7 @@ if [[ -d /proc/$2 ]]; then
   grep -aq 'code/cifti/technical-pilot' /proc/"$2"/cmdline
   grep -aq 'original' /proc/"$2"/cmdline
   echo "Waiting for PID $2; no changes to original job"
-  python -B -c 'import os,select,sys
+  /usr/bin/python3 -B -c 'import os,select,sys
 try:
     fd=os.pidfd_open(int(sys.argv[1]))
 except ProcessLookupError:
