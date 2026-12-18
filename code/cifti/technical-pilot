@@ -1,0 +1,160 @@
+#!/usr/bin/env python3
+"""Isolated proxy-support engineering checks. Not a release of reviewed acquisition support."""
+import argparse
+from pathlib import Path
+import json
+import runpy
+import shutil
+import sys
+
+import nibabel as nb
+import numpy as np
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[1]
+LIB = ROOT.parent / "rf1-sra-sharedreward/code/cifti"
+sys.path[:0] = [str(LIB), str(HERE), str(ROOT / "code")]
+from guards import BASE, RF, UP, check, digest, git, location, lock, signature, table, transaction, verified, write
+from cohort import KEEP
+from dense import axes, fingerprint, quality, scalar, LEFT, RIGHT
+from design import matrix, IGNORE
+from inspect_runs import unit, surfaces
+from generate_fsl_confounds import build
+
+
+def read(p):
+    return json.loads(p.read_text())
+
+
+def compare(a, b):
+    a, b = np.asarray(a), np.asarray(b)
+    check(a.shape == b.shape and np.isfinite(a).all() and np.isfinite(b).all()
+          and np.allclose(a,b,atol=1e-8,rtol=1e-7), "nuisance reconstruction mismatch")
+    return float(np.max(abs(a-b)))
+
+
+def nuisance(r, base):
+    raw = Path(r["raw_confounds"])
+    used = Path(r["confounds"])
+    old = np.loadtxt(used, ndmin=2)
+    check(old.shape[0] == int(r["n"]), "nuisance timing")
+    files = [raw, used]
+    changed = []
+    if r["dataset"] == "ds003745":
+        folder = base / "preprocessing" / r["subject"]
+        new = folder/"prep"/("sub-"+r["subject"])/"func"/raw.name
+        receipt = folder / f'nuisance-{r["run"]}.json'
+        meta = used.with_suffix(".json")
+        files.extend([new, receipt, meta, ROOT/"code/generate_fsl_confounds.py"])
+        names, x = build(raw)
+        names2, y = build(new)
+        check(names == names2 == read(meta)["ColumnNamesInOrder"] and
+              read(meta)["SourceSHA256"] == read(receipt)["old"] == digest(raw) and
+              read(receipt)["new"] == digest(new) and np.shape(x) == np.shape(y), "source mismatch")
+        changed = [n for n, v in zip(names, abs(np.subtract(x,y)).max(0)) if v > 1e-8]
+        check(all(n.startswith("a_comp_cor_") for n in changed), "unexpected timing/motion differences")
+    else:
+        gen = UP / "code/genTedanaConfounds.py"
+        sys.path.append(str(gen.parent))
+        stem = used.stem.removesuffix("_desc-TedanaPlusConfounds")
+        source = UP/"derivatives/tedana"/("sub-"+r["subject"])/("ses-"+r["session"])
+        mix, metrics = [source/(stem+"_desc-"+s+".tsv") for s in ("ICA_mixing","tedana_metrics")]
+        files.extend([gen, mix, metrics])
+        df = runpy.run_path(str(gen))["build_confounds"](raw, mix, metrics)
+        names, x = list(df.columns), df.to_numpy()
+    spikes = [i for i,k in enumerate(names) if k.startswith("non_steady_state")]
+    check(len(spikes) == int(r["nonsteady"]) and
+          np.array_equal(np.flatnonzero(old[:,spikes].any(1)), np.arange(len(spikes))), "nonsteady mismatch")
+    return dict(names=names, changed_in_new_preprocessing=changed, retained="frozen volumetric nuisance",
+                max_difference=compare(x,old), hashes={str(p):digest(p) for p in files})
+
+
+def design_check(r, path, phase):
+    verified(path)
+    a = read(path/"design-audit.json")
+    feat = Path(r["reference_feat" if phase else "fulltrial_feat"])
+    check(str(feat)==a["reference"] and int(r["n"])==a["n"] and abs(float(r["tr"])-a["tr"])<1e-5
+          and len(a["names"])==(34 if phase else 28) and r["confounds"] in a["sources"], "wrong design")
+    for f,h in a["sources"].items():
+        check(digest(f)==h, "changed event or nuisance")
+    for k in ("design.mat","design.con"):
+        compare(matrix(path/k),matrix(feat/k))
+    return digest(path/"complete.json")
+
+def support(r, folder, qc, d):
+    img = nb.load(r["cifti"])
+    t,b = axes(img, True)
+    check(fingerprint(b)==r["axis"] and len(t)==int(r["n"]) and abs(t.step-float(r["tr"]))<1e-5,
+          "input header drift")
+    proxy = nb.load(folder/"proxy.dscalar.nii")
+    signal = nb.load(qc/"support.dscalar.nii")
+    check(proxy.header.get_axis(1)==signal.header.get_axis(1)==b, "mismatched axis")
+    x = dict(zip(proxy.header.get_axis(0).name,proxy.get_fdata()))
+    y = img.get_fdata(dtype=np.float32)
+    good = quality(y)[4]
+    check(np.array_equal(good,signal.get_fdata()[4]), "signal drift")
+    cortex = b.surface_mask
+    # For subcortex only the matched volume brain mask and finite varying signal are available.
+    valid = good & (x["brain"] >= .5)
+    for k in ("static_FOV","prefill_support","ribbon_intersection"):
+        check(np.isfinite(x[k][cortex]).all(), "missing ribbon proxy")
+        valid[cortex] &= x[k][cortex] >= .999
+    for name, f in surfaces(r).items():
+        s = b.name==name
+        faces = nb.load(f).agg_data()[1]
+        keep = np.zeros(b.nvertices[name],bool)
+        keep[b.vertex[s]] = valid[s]
+        used = faces[keep[faces].all(1)]
+        valid[s] &= np.isin(b.vertex[s], np.unique(used))
+    check(all(valid[sl].any() for _,sl,_ in b.iter_structures()), "empty structure")
+    scalar(d/"proxy-only.dscalar.nii",b,["demo_only","signal","static_FOV","brain","prefill","ribbon"],
+           np.stack([valid,good,x["static_FOV"],x["brain"],x["prefill_support"],x["ribbon_intersection"]]))
+    write(d/"support.json",dict(reviewed_acquisition=False, valid=int(valid.sum()),
+        original_signal=int(good.sum()),normalizer=float(np.median(y[:,valid])),
+        volume_rule="brain mask and signal only", unit=unit(r)))
+
+
+def main():
+    p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--config",required=True,type=Path)
+    p.add_argument("--manifest",required=True,type=Path)
+    p.add_argument("--pilot",action="store_true")
+    p.add_argument("--resume",action="store_true")
+    p.add_argument("--stage",choices=["validate","original","adaptive"],default="validate")
+    args=p.parse_args()
+    cfg=read(args.config)
+    base=location(ROOT,cfg)
+    rf=location(RF,cfg)
+    check(ROOT==BASE/"sharedreward-aging" and args.manifest.resolve()==KEEP
+          and cfg==read(HERE/"example.json") and cfg["version"]=="engineering-v3", "frozen pilot only")
+    if not args.pilot:
+        print("Preview only: 10 retained runs, static proxy; no cohort or inference",args.stage)
+        return
+    with lock(rf),lock(base):
+        jobs, sources = runpy.run_path(str(HERE/"review-baseline"))["inputs"](base,rf,cfg,2)
+        trial=base/"technical-v1"
+        receipts = {}
+        for r,folder,qc in jobs:
+            u=unit(r)
+            conf=nuisance(r,base)
+            designs={"fulltrial":design_check(r,base/"fulltrial"/u/"design",False)}
+            if r["dataset"]=="rf1":
+                designs["phase"]=design_check(r,rf/"phase"/u/"design",True)
+            evidence=dict(proxies=sources, nuisance=conf, designs=designs, config=cfg,
+                code={str(f):digest(f) for f in [Path(__file__),HERE/"review-baseline",HERE/"review-pilot",
+                    *LIB.glob("*.py"),*HERE.glob("*.py")]})
+            def build_check(d):
+                support(r,folder,qc,d)
+                write(d/"evidence.json",evidence)
+                write(d/"commits.json", {str(x):git(x,"rev-parse","HEAD") for x in [ROOT,RF,UP]})
+            target=trial/"checks"/u
+            transaction(target,signature(evidence),build_check,args.resume)
+            receipts[u]=digest(target/"complete.json")
+        print("Validated historical nuisance, design parity and proxy coverage:",len(receipts),flush=True)
+        if args.stage != "validate":
+            engine=runpy.run_path(str(LIB/"technical-engine"))
+            engine["execute"](base,rf,jobs,receipts,cfg,args.stage,args.resume)
+
+
+if __name__=="__main__":
+    main()
