@@ -6,7 +6,6 @@
 
 cd $PBS_O_WORKDIR
 
-umask 0000
 
 # ensure paths are correct
 projectdir=/gpfs/scratch/tug87422/smithlab-shared/sharedreward-aging

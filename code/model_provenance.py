@@ -7,6 +7,8 @@ import json
 import re
 from pathlib import Path
 
+from project_files import publish_text
+
 STAMP = "pooled-model-inputs.json"
 CONTRACT = "fulltrial-retained-contrasts-v3"
 
@@ -69,7 +71,7 @@ def main():
         else:
             expected = snapshot(args.level, args.kind, args.input, args.image, args.parent)
             if args.action == "write":
-                args.path.write_text(json.dumps(expected, indent=2) + "\n")
+                publish_text(args.path, text=json.dumps(expected, indent=2) + "\n")
             else:
                 validate_stamp(args.path, args.level, args.kind, expected)
     except (OSError, ValueError, KeyError) as error:

@@ -7,7 +7,6 @@ import argparse
 import csv
 import json
 import math
-import os
 import statistics
 import subprocess
 import sys
@@ -15,6 +14,8 @@ import tempfile
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
+
+from project_files import publish_text
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -191,10 +192,11 @@ def run_unit(unit, args):
                     )
                 )
                 data["qc_definition_version"] = 3
-                temporary = output.with_name(f".{output.name}.upgrade-{os.getpid()}")
-                temporary.write_text(json.dumps(data, indent=2) + "\n")
-                validate_result(temporary, unit)
-                os.replace(temporary, output)
+                with tempfile.TemporaryDirectory(dir=output.parent) as scratch:
+                    temporary = Path(scratch) / "upgrade.json"
+                    temporary.write_text(json.dumps(data, indent=2) + "\n")
+                    validate_result(temporary, unit)
+                    publish_text(output, source=temporary)
                 return label, "completed", "upgraded QC provenance without rereading BOLD"
             return label, "existing", ""
         except (KeyError, OSError, TypeError, ValueError, json.JSONDecodeError) as error:
@@ -257,7 +259,7 @@ def run_unit(unit, args):
         data["qc_definition_version"] = 3
         temp_path.write_text(json.dumps(data, indent=2) + "\n")
         validate_result(temp_path, unit)
-        os.replace(temp_path, output)
+        publish_text(output, source=temp_path)
         return label, "completed", ""
     except Exception as error:
         if not log.exists():

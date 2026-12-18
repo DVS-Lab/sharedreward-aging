@@ -90,7 +90,10 @@ def measure(image, mask, qc, work_root, environment, log, overwrite):
         result = subprocess.run(command, env=environment, stdout=log, stderr=subprocess.STDOUT, text=True)
         if result.returncode:
             raise RuntimeError(f"smoothness measurement exit={result.returncode}")
-        read_qc(temporary, image, mask); os.replace(temporary, qc); return "completed"
+        from project_files import publish_text
+        read_qc(temporary, image, mask)
+        publish_text(qc, source=temporary)
+        return "completed"
     finally:
         temporary.unlink(missing_ok=True)
 

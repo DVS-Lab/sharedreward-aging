@@ -8,8 +8,6 @@ import csv
 import hashlib
 import json
 import math
-import os
-import tempfile
 from pathlib import Path
 
 
@@ -75,15 +73,9 @@ def build(input_path: Path) -> tuple[list[str], list[list[float]]]:
 
 
 def atomic_text(path: Path, text: str):
-    path.parent.mkdir(parents=True, exist_ok=True)
-    descriptor, temporary = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
-    try:
-        with os.fdopen(descriptor, "w") as handle:
-            handle.write(text)
-        Path(temporary).replace(path)
-    except Exception:
-        Path(temporary).unlink(missing_ok=True)
-        raise
+    from project_files import publish_text
+
+    publish_text(path, text=text)
 
 
 def main():

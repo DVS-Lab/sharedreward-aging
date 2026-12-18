@@ -82,7 +82,9 @@ def preserve(path, destination, move=False):
     if move:
         path.rename(destination)
     else:
-        shutil.copy2(path, destination)
+        shutil.copyfile(path, destination)
+        stamp = path.stat()
+        os.utime(destination, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
     print(f"PRESERVED {'and retired' if move else 'before refresh'}: {path} -> {destination}", flush=True)
 
 
@@ -163,7 +165,7 @@ def prepare(records, tag):
         raise ValueError("Unexpected inferential-condition holds; review L1-model-review-hold.tsv before launch")
     # Freeze small, tracked copies rather than relying on mutable ignored lists.
     l1, l2 = records / "L1-task-ready.tsv", records / "L2-task-ready.tsv"
-    shutil.copy2(lists / l1.name, l1); shutil.copy2(lists / l2.name, l2)
+    shutil.copyfile(lists / l1.name, l1); shutil.copyfile(lists / l2.name, l2)
     rows = reviewed_cohort(l1, l2)
     run("generate_l1_evs.py", "--manifest", l1, "--output-root",
         os.environ.get("EVFILES_ROOT", str(FSL / "EVfiles")), "--overwrite")

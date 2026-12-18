@@ -179,7 +179,8 @@ def run_unit(row, args):
         if result.returncode:
             return label, output, log_path, "failed", f"exit={result.returncode}"
         read_valid_result(temporary, row)
-        os.replace(temporary, output)
+        from project_files import publish_text
+        publish_text(output, source=temporary)
         return label, output, log_path, "completed", ""
     except Exception as error:
         return label, output, log_path, "failed", str(error)

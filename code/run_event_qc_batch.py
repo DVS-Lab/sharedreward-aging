@@ -7,11 +7,12 @@ import argparse
 import csv
 import hashlib
 import json
-import os
 import tempfile
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
+
+from project_files import publish_text
 
 import convert_harmonized_events as converter
 
@@ -130,8 +131,8 @@ def run_unit(unit, args):
         data = summarize(rows, unit)
         data["harmonized_events"] = str(events.resolve())
         json_tmp.write_text(json.dumps(data, indent=2) + "\n")
-        os.replace(event_tmp, events)
-        os.replace(json_tmp, output)
+        publish_text(events, source=event_tmp)
+        publish_text(output, source=json_tmp)
         validate(unit)
         log.write_text(
             f"Source: {Path(unit['source_events']).resolve()}\n"

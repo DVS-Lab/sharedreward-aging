@@ -18,11 +18,15 @@ to bypass stale inputs or rewrite an old completion receipt.
 
 Both Linux2 main trees were clean before transfer: RF1 9a9ce1e414fc5d39ddfd74d9f1ada086c68c27e4, aging edda83a3597e8d1f168abf11ba000fe55318939c. Only code/cifti, tests/cifti, docs/cifti and ignored derivatives/cifti-pilot. No new FEAT-named directories. Production searches are scoped to FSL, fMRIPrep or harmonized trees. Never commit the derivatives or private run logs. No automatic push.
 
-**Observed, not a scientific release.** 16 pilot unit tests passed locally. 668 RF1 series have one 91,282-location spatial axis fingerprint; 638 header passes, 28 runs with two candidate surface sets (27 retained), 2 reviewed-correction runs whose CIFTIs postdate the correction by timestamp but require source confirmation before expansion. No such flags among the seven selected runs. No prior dense series found for 100 older runs. Exact design.mat and design.con parity (max absolute difference 0) for seven phase and ten pooled designs; this does not prove signal or residual parity.
+**Observed, not a scientific release.** 19 pilot unit tests passed locally and on Linux2. 668 RF1 series have one 91,282-location spatial axis fingerprint; 638 header passes, 28 runs with two candidate surface sets (27 retained), 2 reviewed-correction runs whose CIFTIs postdate the correction by timestamp but require source confirmation before expansion. No such flags among the seven selected runs. No prior dense series found for 100 older runs. Exact design.mat and design.con parity (max absolute difference 0) for seven phase and ten pooled designs; this does not prove signal or residual parity.
 
 Both synthetic Linux2 FILM tests recovered the planted +700 (median 701.91 phase and 702.05 pooled); fixed effects and one-run passthrough passed. Surface FILM needed an induced valid-only mesh, not zero padding. Workbench 2.0.1 masked-hole maximum change 0. Independent sign-flip reference passed. PALM alpha119 **blocked**: configured MATLAB R2025a license expired (error 10), no working Octave found. MATLAB also needs a short private TMPDIR for its IPC socket. Do not count the reference as a PALM run.
 
-**Reconstruction status (pilot only).** First older participant passed both 202-frame, TR 2.02 s series on the RF1 brain-model axis. Runtime 3 h 12 min; 7.54 GB logical files at completion, not a peak-space estimate. Visual inspection of FreeSurfer and both BOLD coregistration montages found no gross failure. Six aCompCor columns differ from the volume-only pipeline beyond sign changes; motion, FD, cosine and nonsteady columns agree. Do not swap nuisance inputs silently. Second and last pilot participant launched separately after review. No participant FILM, smoothing, PPI or production job launched.
+**Reconstruction status (pilot only).** Both older participants passed both acquired 202-frame, TR 2.02 s series on the RF1 brain-model axis. No gross failure was evident in the reconstruction or BOLD coregistration montages. Only three older runs are eligible. Six aCompCor columns differ from the original volume-only pipeline; motion, FD and cosine columns agree. Retain the reference design and resolve nuisance provenance before modeling. No participant CIFTI FILM, added smoothing, PPI or production job was launched.
+
+**Bounded pilot handoff.** The two reconstructions took 3 h 12 min and 3 h 42 min (7.54 and 7.83 GB logical size at completion). At that mean, another 41 eligible people would require roughly 141 serial hours and 315 GB; this is not a launch plan or peak storage estimate. Each job requested 8 processes, 2 OMP threads and 32 GB. Child maximum RSS was about 1 GiB each, not whole-job peak memory. Keep resource headroom and do not extrapolate throughput to simultaneous jobs.
+
+The pooled signal proxy passed for 10 retained runs (4 RF1 and 2 older participants). All 10 have static ribbon-mask, tSNR and baseline smoothness diagnostics. Compare the two indicator series, not just the filled CIFTI signal: even a fully varying time series can have poor static support and lower tSNR. The split at 50% is a sensitivity diagnostic, not an exclusion. The two earlier interrupted RF1 attempts have verified later results; the aging status counter also matches two old MATLAB temporary files. These do not represent missing runs. No final support, nuisance, exclusion, smoothing or inference policy was selected.
 
 Fresh isolated FreeSurfer, fMRIPrep 25.2.5, 91k, 8 processes, 2 OMP threads, 32,000 MB. Scoped preflight plus --skip-bids-validation follows the selective DataLad workflow. Read-only BIDS and license; private TemplateFlow copy. The version warning concerns alignment reporting with precomputed FreeSurfer; inspect registrations directly. The separate fsLR-without-density warning concerns optional surfaces, not the dedicated CIFTI workflow. Require both actual dtseries and geometry checks.
 
@@ -133,18 +137,19 @@ review=(python -B code/cifti/review-pilot --config code/cifti/example.json)
 # Select 0 for RF1 only; 1 adds the completed first reconstruction.
 "${review[@]}" --older-count 1 --pilot --resume
 python -B code/cifti/review-tsnr --config code/cifti/example.json --older-count 1 --pilot --resume
-# Proposed only after second reconstruction, verification and visual review:
-# "${older[@]}" --participant-index 2 --pilot --resume
-# "${review[@]}" --older-count 2 --pilot --resume
+# Both certified reconstructions are complete. Verify and skip their reports:
+"${older[@]}" --participant-index 2 --pilot --resume
+"${review[@]}" --older-count 2 --pilot --resume
+python -B code/cifti/review-tsnr --config code/cifti/example.json --older-count 2 --pilot --resume
 ```
 
-For a long step use detach_sr with the array and arguments, and verify completion before the next step. Inspect `$out/review/v2-older-1/{vmpfc.tsv,vmpfc.png,rf1-location.png,ds003745-location.png,native.tsv}`. Location panels illustrate the lowest mask-overlap run per dataset and its retained companion if present. Colored voxels are the warped vmPFC volume outside the static run mask. Overlap JSON is Dice on that native T1 grid, not the surface coverage denominator.
+For a long step use detach_sr with the array and arguments, and verify completion before the next step. Inspect `$out/review/v2-older-2/{vmpfc.tsv,vmpfc.png,rf1-location.png,ds003745-location.png,native.tsv}`. Location panels illustrate the lowest mask-overlap run per dataset and its retained companion if present. Colored voxels are the warped vmPFC volume outside the static run mask. Overlap JSON is Dice on that native T1 grid, not the surface coverage denominator.
 
 The pooled script calls the RF1 ribbon diagnostic, staging just the required geometry and warp in the private working directory so container visibility does not require a broader write mount. The 32k surface summary weights the ≥50% vmPFC parcel by each participant’s midthickness area. Mask = mean fractional BOLD brain-mask overlap before filling; signal = area with finite, positive-mean, temporally varying CIFTI data. Both are proxies. Static FOV does not reproduce framewise motion or distortion correction. Neither estimate establishes recoverable neural signal.
 
 For older pilots with retained working files, native.tsv measures the same signal criterion on native vertices before and after metric dilation in the original workflow. Native area is a separate denominator: cortex mask intersected with ≥50% vmPFC membership, weighted by native midthickness area. Filled = fraction newly meeting that criterion; mask = fractional overlap on these vertices. Preserve the work files. No certification sidecars or exclusions are created.
 
-The separate `review/signal-1/signal.tsv` splits vmPFC vertices by static mask fraction (<0.5 vs ≥0.5) as a diagnostic only. Report surface-area-weighted medians among finite, positive-mean, varying unsmoothed CIFTI series. Temporal SNR is time mean / sample SD before modeling. Compare within runs, not raw intensity units across acquisitions. Empty groups are blank. Do not transfer this split to exclusion lists. Use --older-count 2 after the second review to include its eligible run.
+The separate `review/signal-2/signal.tsv` splits vmPFC vertices by static mask fraction (<0.5 vs ≥0.5) as a diagnostic only. Report surface-area-weighted medians among finite, positive-mean, varying unsmoothed CIFTI series. Temporal SNR is time mean / sample SD before modeling. Compare within runs, not raw intensity units across acquisitions. Empty groups are blank. Do not transfer this split to exclusion lists. Use --older-count 2 after the second review to include its eligible run.
 
 ## Baseline smoothness review (no smoothing or model fitting)
 
@@ -154,15 +159,15 @@ After the corresponding review-pilot, use the same environment. Count 1 compares
 baseline=(python -B code/cifti/review-baseline --config code/cifti/example.json)
 "${baseline[@]}" --older-count 1
 "${baseline[@]}" --older-count 1 --pilot --resume
-# After the second participant passes review and the 10-run diagnostics finish:
-# "${baseline[@]}" --older-count 2 --pilot --resume
+# Complete 10-run report:
+"${baseline[@]}" --older-count 2 --pilot --resume
 ```
 
 Private `$out/review/baseline-1/` (or `baseline-2/`): cortex.png, estimates.tsv and summary.tsv. The tool verifies original CIFTI and subject-specific midthickness checksums. Temporally demeaned neighboring correlations on native subject geometry in fsLR correspondence give Gaussian-equivalent FWHM (mm), not a smoothing kernel or a residual estimate. Volumetric neighbors stay within labels and axes. There is no pooled volume FWHM. Estimates using positive, varying, finite series (signal) must reproduce the saved diagnostics. For sensitivity, overlap50 additionally requires both endpoints to have ≥50% static mask overlap. vm_ gates restrict edges to the cortical vmPFC parcel. Surface and volume mask sources differ; these checks do not certify signal or impose exclusions. Fewer than 40 edges or invalid estimates are blank, 40–99 are flagged descriptively. Small parcels can be unstable even above that count. Participant summaries use the median of each person's available runs before taking the dataset median. These deliberately selected participants cannot determine a population difference or a smoothing target.
 
 ## Later, after measurement support is verified
 
-Read rf1-sra-sharedreward/docs/cifti/README.md for required geometry and reviewed support sidecars. Neither signal-only maps nor the static ribbon proxy certify pre-fill support. Exact replay, inclusion policy and the second older anatomy review remain pending. Use a fresh version for changed support. Do not launch a second reconstruction just because config changed; separately verified sources need manual matching. The isolated copies above solve container visibility for the diagnostic only, not for participant smoothing.
+Read rf1-sra-sharedreward/docs/cifti/README.md for required geometry and reviewed support sidecars. Neither signal-only maps nor the static ribbon proxy certify pre-fill support. Exact replay and inclusion policy remain pending. Use a fresh version for changed support. Do not launch a second reconstruction just because config changed; separately verified sources need manual matching. The isolated copies above solve container visibility for the diagnostic only, not for participant smoothing.
 
 Run each line independently after inspecting the last successful completion; prefix a long command with detach_sr and wait for completion before its dependent stage. The --dataset rf1 flag permits a separate RF1-only full-trial pilot stage. Never combine the phase and full-trial estimates. Repeat L1, L2 and descriptive mean with --variant adaptive only after smoothing review.
 

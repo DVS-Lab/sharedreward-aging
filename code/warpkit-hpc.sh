@@ -12,7 +12,6 @@ scriptdir=$maindir/code
 logdir=$maindir/logs
 mkdir -p $logdir
 
-umask 0000
 
 rm -rf $scriptdir/warpkit.o*
 rm -rf $scriptdir/warpkit.e*

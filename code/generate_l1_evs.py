@@ -5,8 +5,6 @@ from __future__ import annotations
 
 import argparse
 import csv
-import os
-import tempfile
 from collections import defaultdict
 from pathlib import Path
 
@@ -31,15 +29,9 @@ def ev_directory(root: Path, row: dict[str, str]) -> Path:
 
 
 def atomic_write(path: Path, text: str):
-    path.parent.mkdir(parents=True, exist_ok=True)
-    descriptor, temporary = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
-    try:
-        with os.fdopen(descriptor, "w") as handle:
-            handle.write(text)
-        Path(temporary).replace(path)
-    except Exception:
-        Path(temporary).unlink(missing_ok=True)
-        raise
+    from project_files import publish_text
+
+    publish_text(path, text=text)
 
 
 def main():

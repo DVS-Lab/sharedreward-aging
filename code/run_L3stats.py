@@ -272,7 +272,7 @@ def stage_input(row, folder, reference, common=None):
                  folder / "stats" / dof.name)
     for name in ("design.con", "design.lcon"):
         if (original / name).is_file():
-            shutil.copy2(original / name, folder / name)
+            shutil.copyfile(original / name, folder / name)
     require((folder / "design.con").is_file(), "Missing contrast scaling")
     for name in ("mean_func.nii.gz", "example_func.nii.gz"):
         source = original / name
@@ -493,7 +493,7 @@ def main():
         results = audit_fit(output, x, c, reference, common)
         save_json(report / f"{fsf.parent.name}.json", dict(spec, output=str(output), results=results))
         for i in range(1, len(c)+1):
-            shutil.copy2(cluster_table(output / "cope1.feat", i), report / f"{fsf.parent.name}_zstat{i}_clusters.txt")
+            shutil.copyfile(cluster_table(output / "cope1.feat", i), report / f"{fsf.parent.name}_zstat{i}_clusters.txt")
         return spec
     done, failed = [], []
     with ThreadPoolExecutor(max_workers=args.jobs) as pool:
