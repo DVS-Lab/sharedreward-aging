@@ -1,5 +1,7 @@
 # Shared Reward aging harmonization
 
+**Start here (December 2026):** [Cooper analysis handoff](docs/COOPER_ANALYSIS_HANDOFF.md) · [group results index](docs/COOPER_RESULTS_INDEX.tsv) · [CIFTI technical status](docs/cifti/TECHNICAL_VALIDATION.md). Earlier status sections are historical.
+
 This repository owns the project-specific harmonization of RF1 Shared Reward with OpenNeuro `ds003745` version 2.1.1 plus the documented sub-144 event repair. It does not replace either source dataset and does not copy RF1 FEAT trees.
 
 ## Current status — 2026-10-18

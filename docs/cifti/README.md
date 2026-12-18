@@ -1,5 +1,7 @@
 # Shared Reward CIFTI activation • bounded engineering handoff
 
+**December 2026:** see the [technical validation update](TECHNICAL_VALIDATION.md) for the tested Octave/PALM path, ten-run diagnostics, and segregated proxy-only FILM demonstration. Earlier runtime notes below reflect the original attempts.
+
 ### Linux2 collaboration
 
 See [AGENTS.md](../../AGENTS.md). Private means off GitHub, not owner-only.

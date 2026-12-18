@@ -1,5 +1,7 @@
 # Cooper handoff: Shared Reward aging
 
+Historical pre-QC note. For the retained cohorts and completed group models, start with the [current handoff](COOPER_ANALYSIS_HANDOFF.md).
+
 Updated 2026-10-05. **Ready for Cooper's exclusion review and pooled full-trial L3 design.**
 Full pooled activation and provisional VS-PPI processing is complete and
 computationally verified. Final QC and hypothesis-specific cohort approval
