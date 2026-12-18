@@ -45,3 +45,10 @@ class Review(unittest.TestCase):
         v = areas(np.array([3., 5., 8.]), np.array([True, False, True]),
                   np.array([True, True, False]), np.array([1., 0., .5]))
         np.testing.assert_allclose(v, [16, 11, 8, 5, 7])
+
+    def test_weighted_median(self):
+        import numpy as np
+        median = runpy.run_path(str(ROOT / "code/cifti/review-tsnr"))["median"]
+        self.assertEqual(median(np.array([30., 10., 20.]), np.array([4., 1., 1.])), 30.)
+        with self.assertRaises(ValueError):
+            median(np.array([1., 3.]), np.array([1., -1.]))
