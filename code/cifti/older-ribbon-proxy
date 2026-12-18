@@ -1,0 +1,133 @@
+#!/usr/bin/env python3
+"""Apply the RF1 static cortical ribbon diagnostic to a verified older pilot, not an admission mask."""
+import argparse
+import json
+import os
+from pathlib import Path
+import runpy
+import shutil
+import sys
+
+import nibabel as nb
+
+ROOT = Path(__file__).resolve().parents[2]
+LIB = ROOT.parent / "rf1-sra-sharedreward/code/cifti"
+sys.path[:0] = [str(LIB), str(ROOT / "code/cifti"), str(ROOT / "code")]
+from guards import (RF, BASE, check, digest, location, lock, project, rows, signature, transaction,
+                    verified, write)
+from inspect_runs import unit, surfaces
+from dense import LEFT, RIGHT, coverage
+from inventory import participants
+from cohort import KEEP, resolve
+
+
+def eligible(db, index):
+    who = participants(db)
+    check(len(who) == 2 and index in (1, 2), "bounded participants only")
+    selected = [r for r in db if r["dataset"] == "ds003745" and
+                r["subject"] == who[index-1] and r["selection"]]
+    check(len(selected) == len({unit(r) for r in selected}) == 3-index, "unexpected or duplicate run")
+    check(all(int(r["retained"]) and int(r["task_ready"]) and not r["session"]
+              and int(r["run"]) in (1, 2) for r in selected), "ineligible row")
+    return selected
+
+
+def sources(w, r):
+    tag = "sub-" + r["subject"]
+    base = w / "prep" / tag
+    a = base / "anat"
+    prefix = f"{tag}_task-sharedreward_run-{int(r['run']):02d}"
+    func = base / "func"
+    files = dict(vm=ROOT / "masks/VMPFC-mask-neurovault-resliced-bin.nii.gz",
+                 vs=ROOT / "masks/seed-vs.nii.gz",
+                 anat=a / (tag + "_desc-brain_mask.nii.gz"),
+                 t1=a / (tag + "_desc-preproc_T1w.nii.gz"),
+                 xfm=func / (prefix + "_from-boldref_to-T1w_mode-image_desc-coreg_xfm.txt"),
+                 warp=a / (tag + "_from-MNI152NLin6Asym_to-T1w_mode-image_xfm.h5"),
+                 native=func / (prefix + "_desc-brain_mask.nii.gz"),
+                 mni=func / (prefix + "_space-MNI152NLin6Asym_desc-brain_mask.nii.gz"),
+                 series=func / (prefix + "_space-fsLR_den-91k_bold.dtseries.nii"))
+    check(str(files["series"]) == r["cifti"], "wrong series")
+    for h, name in zip("LR", (LEFT, RIGHT)):
+        for k, ext in dict(white="white.surf.gii", pial="pial.surf.gii", mid="midthickness.surf.gii",
+                           sphere="space-fsLR_desc-msmsulc_sphere.surf.gii",
+                           roi="desc-cortex_mask.label.gii").items():
+            files[h+k] = a / f"{tag}_hemi-{h}_{ext}"
+        files[h+"dst"] = surfaces(r)[name]
+        files[h+"target"] = w / "templateflow/tpl-fsLR" / f"tpl-fsLR_hemi-{h}_den-32k_sphere.surf.gii"
+        files[h+"atlas"] = w / "fs" / tag / "label" / (h.lower() + "h.aparc.annot")
+    logs = list((base / "log").glob("*/fmriprep.toml"))
+    check(len(logs) == 1 and all(v in logs[0].read_text().splitlines() for v in
+          ['version = "25.2.5"', 'cifti_output = "91k"', 'run_msmsulc = true',
+           'project_goodvoxels = false']), "review original options")
+    files["log"] = logs[0]
+    check(all(f.is_file() and f.resolve() == f and (f.is_relative_to(w) or
+              f.parent == ROOT / "masks") for f in files.values()), "missing or redirected input")
+    return files
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--config", type=Path, required=True)
+    p.add_argument("--participant-index", type=int, choices=(1, 2), required=True)
+    p.add_argument("--pilot", action="store_true")
+    p.add_argument("--resume", action="store_true")
+    args = p.parse_args()
+    os.umask(0o077)
+    cfg = json.loads(args.config.read_text())
+    check(Path(cfg["rf1_root"]) == RF == BASE / "rf1-sra-sharedreward" and
+          ROOT == BASE / "sharedreward-aging" and cfg["seed"] == 20261217, "Linux2 pilot only")
+    meta = [project(RF, RF.name), project(ROOT, ROOT.name)]
+    base = location(ROOT, cfg)
+    inv = base / "inventory"
+    verified(inv)
+    db = rows(inv / "pilot.tsv")
+    selected = eligible(db, args.participant_index)
+    check([unit(r) for r in selected] == [unit(r) for r in eligible(resolve(KEEP, cfg["seed"]),
+          args.participant_index)], "eligibility changed")
+    s = selected[0]["subject"]
+    cert = base / "preprocessing-checks" / s
+    verified(cert)
+    w = base / "preprocessing" / s
+    check(w.resolve() == w, "unsafe work path")
+    for path, sha in json.loads((cert / "outputs.json").read_text()).items():
+        check(Path(path).resolve().is_relative_to(w) and digest(path) == sha, "changed reconstruction")
+    proxy = runpy.run_path(str(LIB / "ribbon-proxy"))
+    check(shutil.which("wb_command") == str(LIB / "wb_command") and
+          Path(cfg["image"]) == proxy["SIF"], "wrong Workbench adapter or image")
+    check(not any(k.startswith(("APPTAINER_BIND", "SINGULARITY_BIND", "APPTAINERENV_",
+          "SINGULARITYENV_")) for k in os.environ), "inherited container overrides")
+    axes = {r["axis"] for r in db if r["dataset"] == "rf1"}
+    jobs = []
+    for row in selected:
+        r = dict(row, **json.loads((w / f'audit-{row["run"]}.json').read_text()))
+        check(axes == {r["axis"]} and r["axis"], "different RF1 axis")
+        jobs.append((r, sources(w, r)))
+    if not args.pilot:
+        return print("Verified inputs, no writes; selected runs:", len(jobs))
+    code = [digest(f) for f in [__file__, LIB / "ribbon-proxy", LIB / "wb_command",
+            proxy["SIF"], inv / "complete.json", cert / "complete.json"]]
+    # Independent lock: this only reads certified, immutable reconstructions.
+    dest = base / "ribbon-proxy"
+    with lock(dest):
+        for r, files in jobs:
+            hashes = {str(f): digest(f) for f in files.values()}
+
+            def action(d):
+                write(d / "sources.json", hashes)
+                write(d / "revisions.json", [m["sha"] for m in meta])
+                coverage(nb.load(files["series"]), surfaces(r), d)
+                # The existing container sees only its working directory and read-only RF1.
+                local = files.copy()
+                for k in ["anat", "warp"] + [h+k for h in "LR" for k in
+                                            ("mid", "white", "pial", "sphere", "dst")]:
+                    local[k] = d / files[k].name
+                    shutil.copyfile(files[k], local[k])
+                proxy["evaluate"](d, r, local, d / "support.dscalar.nii")
+
+            transaction(dest / unit(r), signature([code, hashes, [m["code"] for m in meta]]),
+                        action, args.resume)
+
+
+if __name__ == "__main__":
+    main()
