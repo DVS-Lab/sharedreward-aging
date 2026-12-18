@@ -1,0 +1,98 @@
+#!/usr/bin/env python3
+"""Octave-backed PALM positive and null engineering fixtures only; no participant input."""
+import argparse
+import json
+from pathlib import Path
+import os
+import sys
+
+import nibabel as nb
+import numpy as np
+from scipy.stats import t,norm
+
+ROOT=Path(__file__).resolve().parents[2]
+sys.path.insert(0,str(ROOT.parent/"rf1-sra-sharedreward/code/cifti"))
+from guards import BASE, check, digest, location, lock, run, signature, transaction, verified, write
+
+
+def translate(src,d,surface):
+    # alpha119's bundled GIFTI parser lacks an Octave MEX. Keep vertices in their original order.
+    v,f=nb.load(surface).agg_data()
+    with (d/"mesh.srf").open("x") as h:
+        h.write(f"#!ascii\n{len(v)} {len(f)}\n")
+        for arr in (v,f):
+            np.savetxt(h,np.c_[arr,np.zeros(len(arr))],fmt="%d" if arr is f else "%.10g")
+    mat=np.loadtxt(d/"mesh.srf",skiprows=2)
+    check(np.allclose(v,mat[:len(v),:3]) and np.array_equal(f,mat[len(v):,:3]),"mesh drift")
+    for name in ("values","mask","areas"):
+        im=nb.load(src/(name+".func.gii"))
+        data=np.stack([x.data for x in im.darrays],axis=-1).reshape(len(v),1,1,-1)
+        dest=d/(name+".nii")
+        nb.save(nb.Nifti1Image(data.astype("float32"),np.eye(4)),dest)
+        check(np.array_equal(nb.load(dest).get_fdata(),data),"metric drift")
+
+
+def exercise(out,fixture,octave,palm,image):
+    evidence={}
+    for side in ("left","right","volume"):
+        for kind in ("positive","null"):
+            src=fixture/(side+"-"+kind)
+            d=out/src.name
+            d.mkdir()
+            args=["-o","out","-noniiclass","-ise","-n","0","-seed","20261217","-zstat",
+                  "-C","3.1","-Cstat","mass","-d","design.csv","-t","positive.csv",
+                  "-i","values.nii","-m","mask.nii"]
+            np.savetxt(d/"design.csv",np.ones((8,1)),fmt="%d")
+            np.savetxt(d/"positive.csv",[[1]],fmt="%d")
+            if side!="volume":
+                translate(src,d,fixture/("CIFTI_STRUCTURE_CORTEX_"+side.upper()+".surf.gii"))
+                args+=["-s","mesh.srf","areas.nii"]
+            else:
+                for k in ("values","mask"):
+                    nb.save(nb.load(src/(k+".nii.gz")),d/(k+".nii"))
+            mask=nb.load(d/"mask.nii").get_fdata().squeeze()>0
+            if side=="volume":
+                check(not mask[5:8].any(),"label bridge")
+            statement=(f"addpath(genpath('{image}/lib/x86_64-linux-gnu/octave/packages')); "
+                       f"addpath(genpath('{image}/share/octave/packages')); addpath('{palm}'); "
+                       "cc=bwconncomp(true(3,3,3)); assert(cc.Connectivity==26); "
+                       "palm("+",".join(repr(a) for a in args)+");")
+            lib=octave/"lib/x86_64-linux-gnu"
+            run(["env",f"OCTAVE_HOME={octave}",f"LD_LIBRARY_PATH={lib}:{lib}/octave/8.4.0:{octave}/lib",
+                 octave/"bin/octave-cli","-qf","--eval",statement],d)
+            paths=list(d.glob("out_clusterm_*_fwep*.nii*"))
+            check(len(paths)==1,"verify single sign and PALM output names")
+            vals=nb.load(paths[0]).get_fdata().squeeze()[mask]
+            check(np.isfinite(vals).all() and ((vals>=0)&(vals<=1)).all(),"FWE range")
+            raw=float(vals.min())
+            adjusted=min(1.,3*raw)
+            check((adjusted<.05)==(kind=="positive"),"unexpected synthetic detection")
+            evidence[src.name]=dict(min_component_fwe_p=raw,three_component_bound=adjusted)
+    write(out/"validation.json",dict(synthetic_only=True,tests=evidence,design="8 intercept +1",
+          z=3.1,equivalent_t7=float(t.isf(norm.sf(3.1),7)),volume_neighbors=26))
+
+
+def main():
+    p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--pilot",action="store_true")
+    p.add_argument("--resume",action="store_true")
+    a=p.parse_args()
+    if not a.pilot:
+        return print("Preview: 3 planted and 3 null fixtures, PALM only")
+    base=location(ROOT,json.loads(Path(__file__).with_name("example.json").read_text()))
+    check(ROOT==BASE/"sharedreward-aging","Linux2 pilot only")
+    runtime=base.parent/"octave-local-1"
+    octave=runtime/"tree/usr"
+    image=runtime/"image/usr"
+    palm=Path("/ZPOOL/data/tools/palm-alpha119")
+    files=[Path(__file__),octave/"bin/octave-cli",*image.rglob("bwconncomp.oct"),
+           *runtime.rglob("*.deb"),*palm.glob("*.m")]
+    fixture=base/"synthetic-l3"
+    dest=base/"octave-synthetic"
+    with lock(dest):
+        key=signature([verified(fixture),{str(f):digest(f) for f in files}])
+        transaction(dest/"palm",key,lambda d:exercise(d,fixture,octave,palm,image),a.resume)
+
+
+if __name__=="__main__":
+    main()
