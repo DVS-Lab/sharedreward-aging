@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# Queue one dependent diagnostic only after the ten-run no-blur pilot has completed.
+set -eu
+cd /ZPOOL/data/projects/sharedreward-aging
+base=derivatives/cifti-pilot/engineering-v3/technical-v1
+root=$base/original/fulltrial/L3-descriptive
+rf=../rf1-sra-sharedreward
+if [[ "${1:-}" != --pilot || $# != 2 || ! "$2" =~ ^[0-9]+$ ]]; then
+  echo 'Preview only. To wait on the original technical-pilot Python PID: --pilot PID'
+  exit 0
+fi
+test "$(umask)" = 0000
+if [[ -d /proc/$2 ]]; then
+  grep -aq 'code/cifti/technical-pilot' /proc/"$2"/cmdline
+  grep -aq 'original' /proc/"$2"/cmdline
+  echo "Waiting for PID $2; no changes to original job"
+  pidwait -F <(printf '%s\n' "$2") || test ! -d /proc/"$2"
+fi
+test -s "$root/complete.json"
+test "$(find "$rf/$base/original/phase/L2" -mindepth 2 -maxdepth 2 -name complete.json | wc -l)" = 4
+PYTHONPATH="$rf/code/cifti" python -B -c 'from guards import verified; from pathlib import Path; import sys; verified(Path(sys.argv[1]).resolve())' "$root"
+exec python -u -B code/cifti/technical-pilot --config code/cifti/example.json \
+  --manifest logs/records/exclusion-ledger/retained-L1.tsv --stage adaptive --pilot --resume
