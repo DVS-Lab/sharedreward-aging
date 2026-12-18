@@ -14,7 +14,14 @@ if [[ -d /proc/$2 ]]; then
   grep -aq 'code/cifti/technical-pilot' /proc/"$2"/cmdline
   grep -aq 'original' /proc/"$2"/cmdline
   echo "Waiting for PID $2; no changes to original job"
-  pidwait -F <(printf '%s\n' "$2") || test ! -d /proc/"$2"
+  python -B -c 'import os,select,sys
+try:
+    fd=os.pidfd_open(int(sys.argv[1]))
+except ProcessLookupError:
+    sys.exit(0)
+watch=select.poll()
+watch.register(fd,select.POLLIN)
+watch.poll()' "$2"
 fi
 test -s "$root/complete.json"
 test "$(find "$rf/$base/original/phase/L2" -mindepth 2 -maxdepth 2 -name complete.json | wc -l)" = 4
