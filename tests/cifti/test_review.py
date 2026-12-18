@@ -21,3 +21,20 @@ class Review(unittest.TestCase):
                 eligible(invalid, index)
         with self.assertRaises(ValueError):
             eligible(db, 3)
+
+    def test_summary_scope_and_values(self):
+        review = runpy.run_path(str(ROOT / "code/cifti/review-pilot"))
+        db = proxy["resolve"](proxy["KEEP"], 20261217)
+        for count, n in enumerate([7, 9, 10]):
+            runs = review["select"](db, count)
+            self.assertEqual(len(runs), n)
+            self.assertEqual(sum(r["dataset"] == "rf1" for r in runs), 7)
+        with self.assertRaises(ValueError):
+            review["select"](db + [runs[0]], 2)
+        row = dict(region="vmPFC", unit="test", units="mm2", n=10, size=22, signal=.99,
+                   mask_fraction=.84, fov=1., no_mask_signal=.04, partial=.4)
+        self.assertEqual(review["read_region"]([row], "test"), row)
+        for bad in ([], [row, row], [dict(row, signal=float('nan'))],
+                    [dict(row, unit="wrong")], [dict(row, fov=.2)]):
+            with self.assertRaises(ValueError):
+                review["read_region"](bad, "test")

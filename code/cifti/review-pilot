@@ -1,0 +1,198 @@
+#!/usr/bin/env python3
+"""Private, descriptive vmPFC audit. Compare only explicitly requested, sealed pilot runs."""
+import argparse
+import json
+import math
+import os
+from pathlib import Path
+import sys
+
+import nibabel as nb
+import numpy as np
+
+ROOT = Path(__file__).resolve().parents[2]
+LIB = ROOT.parent / "rf1-sra-sharedreward/code/cifti"
+sys.path[:0] = [str(LIB), str(ROOT / "code/cifti")]
+from guards import (RF, BASE, check, digest, location, lock, project, rows, signature, transaction,
+                    verified, table, write)
+from inspect_runs import unit
+from cohort import KEEP, resolve
+
+
+def select(db, count):
+    pilot = [r for r in db if r["selection"]]
+    check(len({unit(r) for r in pilot}) == len(pilot) == 10, "expected 10 unique pilot runs")
+    check(all(int(r["retained"]) == int(r["task_ready"]) == 1 for r in pilot), "ineligible row")
+    rf = [r for r in pilot if r["dataset"] == "rf1"]
+    ds = [r for r in pilot if r["dataset"] == "ds003745"]
+    check(len(rf) == 7 and len(ds) == 3 and count in (0, 1, 2), "wrong scope")
+    # Two retained runs are processed first; only the single retained run enters second.
+    order = sorted(ds, key=lambda r: (-sum(i["subject"] == r["subject"] for i in ds), int(r["run"])))
+    return sorted(rf, key=unit) + order[:(0, 2, 3)[count]]
+
+
+def read_region(records, key):
+    vm = [v for v in records if v["region"] == "vmPFC"]
+    check(len(vm) == 1 and vm[0]["unit"] == key, "missing, duplicate or misassigned ROI")
+    row = vm[0]
+    check(row["units"] == "mm2" and int(row["n"]) > 0 and
+          math.isfinite(float(row["size"])) and float(row["size"]) > 0, "invalid cortical area")
+    for field in ("signal", "fov", "mask_fraction", "no_mask_signal", "partial"):
+        check(0 <= float(row[field]) <= 1.000001, "invalid " + field)
+    check(float(row["mask_fraction"]) <= float(row["fov"]) + 1e-6, "mask exceeds field of view")
+    return row
+
+
+def comparison(d, data, plt):
+    blue, gold, ink = "#006977", "#b55019", "#172b42"
+    n = len(data)
+    lo = min(75, 5 * math.floor(min(float(r[k]) for r in data
+                                  for k in ("signal", "mask_fraction")) * 20))
+    fig = plt.figure(figsize=(10, 3.05 + n * .46))
+    ax = fig.add_axes([.26, .155, .51, .46 * n / fig.get_figheight()])
+    fig.text(.04, .935, "How much of vmPFC is covered?", fontsize=20, weight="bold", color=ink)
+    fig.text(.04, .878, "Selected Shared Reward runs  /  Area-weighted fractions on the cortical surface",
+             fontsize=11, color="#445972")
+    ax.set(xlim=(lo-.6, 101), ylim=(-.55, n-.45))
+    ax.set_xticks(np.linspace(lo, 100, 6), [f"{x:g}%" for x in np.linspace(lo, 100, 6)])
+    ax.set_yticks([])
+    ax.grid(axis="x", color="#dce4eb", linewidth=.7)
+    ax.set_axisbelow(True)
+    ax.spines[:].set_visible(False)
+    ax.tick_params(length=0, colors="#506581", labelsize=10)
+    trans = ax.get_yaxis_transform()
+    for x, title, color in [(-.42, "DATASET  /  RUN", ink), (1.12, "MASK", blue), (1.30, "SIGNAL", gold)]:
+        ax.text(x, 1.03, title, fontsize=10, weight="bold", transform=ax.transAxes,
+                ha="left" if x < 0 else "center", color=color)
+    for i, r in enumerate(data):
+        y = n-1-i
+        if i and data[i-1]["subject"] != r["subject"]:
+            ax.plot([-.42, 1.37], [y+.5]*2, color="#dae3ea", transform=trans, clip_on=False, lw=.8)
+        ds = "RF1" if r["dataset"] == "rf1" else "ds003745"
+        ax.text(-.42, y, f"{ds}   {r['subject']}   /   {r['run']}", transform=trans,
+                color=ink, va="center", fontsize=11)
+        a, b = [100*float(r[k]) for k in ("mask_fraction", "signal")]
+        ax.plot([a,b], [y,y], lw=2, color="#a7b9c8")
+        for x, val, color, marker in [(1.12, a, blue, "o"), (1.30, b, gold, "D")]:
+            ax.scatter(val, y, marker=marker, color=color, edgecolor="white", linewidth=1,
+                       s=88 if marker=="o" else 42, zorder=3)
+            ax.text(x, y, f"{val:.1f}%", transform=trans, color=color, weight="bold",
+                    ha="center", va="center", fontsize=11)
+    fig.text(.04, .057, "Mask: static BOLD brain-mask overlap with the cortical ribbon, before gap filling.",
+             fontsize=10, color=blue)
+    fig.text(.04, .021, "Signal: positive, varying CIFTI time series after projection. Signal alone does not establish coverage.",
+             fontsize=10, color=gold)
+    fig.savefig(d / "vmpfc.png", dpi=170)
+    plt.close(fig)
+
+
+def sagittal(d, data, folders, plt):
+    # Display only brain-masked, cropped T1 anatomy. These slices are not the surface denominator.
+    rf = [r for r in data if r["dataset"] == "rf1"]
+    lowest = min(rf, key=lambda r: float(r["mask_fraction"]))
+    subset = [r for r in rf if r["subject"] == lowest["subject"]]
+    samples = [nb.load(folders[r["unit"]] / "sample.nii.gz") for r in subset]
+    sources = json.loads((folders[lowest["unit"]] / "sources.json").read_text())
+    def load_anat(ext):
+        f, = [Path(p) for p in sources if "/anat/" in p and p.endswith(ext)
+              and "_space-" not in Path(p).name]
+        check(digest(f) == sources[str(f)], "anatomy changed")
+        a = nb.load(f)
+        check(a.shape == samples[0].shape[:3] and np.allclose(a.affine, samples[0].affine), "T1 grid")
+        return a.get_fdata()
+    brain = load_anat("_desc-brain_mask.nii.gz") > 0
+    anat = np.where(brain, load_anat("_desc-preproc_T1w.nii.gz"), 0)
+    vm = samples[0].dataobj[..., 2] > 0
+    check(nb.aff2axcodes(samples[0].affine) == ("R", "A", "S"), "review orientation")
+    for s in samples:
+        check(np.allclose(s.affine, samples[0].affine) and np.array_equal(s.dataobj[...,2] > 0, vm),
+              "unmatched runs")
+    x, y, z = np.nonzero(vm)
+    slices = np.rint(np.quantile(x, [.15,.5,.85])).astype(int)
+    fig, axes = plt.subplots(len(subset), 3, squeeze=False, figsize=(10, 2.45*len(subset)+1.75))
+    fig.subplots_adjust(left=.108, right=.98, top=1-1.04/fig.get_figheight(),
+                        bottom=.53/fig.get_figheight(), wspace=.02, hspace=.06)
+    ink = "#182e47"
+    fig.text(.035, 1-.33/fig.get_figheight(), f"RF1  /  sub-{lowest['subject']}     Where the mask misses vmPFC",
+             color=ink, fontsize=17, weight="bold")
+    fig.text(.035, 1-.64/fig.get_figheight(), "Teal outline: vmPFC     •     Red fill: vmPFC outside the run mask     •     Anterior →",
+             color=ink, fontsize=11)
+    masks = []
+    for line, (r, sample) in enumerate(zip(subset, samples)):
+        mask = sample.dataobj[...,1] > 0
+        masks.append(mask)
+        for j, i in enumerate(slices):
+            ax = axes[line,j]
+            ax.imshow(anat[i].T, cmap="gray", vmin=0, vmax=np.percentile(anat[brain],99.8),
+                      origin="lower", interpolation="nearest")
+            red = np.zeros((*vm[i].T.shape,4))
+            red[vm[i].T & ~mask[i].T] = [1,.14,.15,.85]
+            ax.imshow(red, origin="lower", interpolation="nearest")
+            ax.contour(vm[i].T, [.5], colors=["#47edd7"], linewidths=1)
+            ax.set(xlim=(y.min()-14, y.max()+6), ylim=(z.min()-10, z.max()+12))
+            ax.axis("off")
+            if not line:
+                ax.set_title(f"Sagittal slice {i}", color=ink, fontsize=10)
+            if j == 0:
+                ax.text(-.04,.5, f"Run {r['run']}", va="center", ha="right", fontsize=12,
+                        color=ink, weight="bold", transform=ax.transAxes)
+    fig.text(.035,.17/fig.get_figheight(), "Native T1 slices for localization only. The coverage percentages use cortical surface area.",
+             fontsize=10, color=ink)
+    fig.savefig(d / "location.png", dpi=165)
+    plt.close(fig)
+    if len(masks) == 2:
+        a,b = [vm & ~m for m in masks]
+        denom = int(a.sum()+b.sum())
+        write(d / "overlap.json", dict(unit="native T1 voxels, not area", subject=lowest["subject"],
+              outside=[int(a.sum()),int(b.sum())], both=int((a & b).sum()),
+              dice=2*int((a & b).sum())/denom if denom else None))
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--config", type=Path, required=True)
+    p.add_argument("--older-count", type=int, choices=(0, 1, 2), required=True)
+    p.add_argument("--pilot", action="store_true")
+    p.add_argument("--resume", action="store_true")
+    args = p.parse_args()
+    os.umask(0o077)
+    cfg = json.loads(args.config.read_text())
+    check(Path(cfg["rf1_root"]) == RF == BASE / "rf1-sra-sharedreward" and
+          ROOT == BASE / "sharedreward-aging" and cfg["seed"] == 20261217, "Linux2 pilot only")
+    meta = [project(RF, RF.name), project(ROOT, ROOT.name)]
+    base = location(ROOT, cfg)
+    inv = base / "inventory"
+    verified(inv)
+    db = select(rows(inv / "pilot.tsv"), args.older_count)
+    check([unit(r) for r in db] == [unit(r) for r in select(resolve(KEEP, cfg["seed"]), args.older_count)],
+          "eligibility changed")
+    data, folders = [], {}
+    vm = ROOT / "masks/VMPFC-mask-neurovault-resliced-bin.nii.gz"
+    for r in db:
+        parent = base if r["dataset"] == "ds003745" else location(RF, cfg)
+        folder = parent / "ribbon-proxy" / unit(r)
+        verified(folder)
+        check(json.loads((folder / "sources.json").read_text())[str(vm)] == digest(vm), "ROI changed")
+        folders[unit(r)] = folder
+        region = read_region(rows(folder / "regions.tsv"), unit(r))
+        data.append(dict(dataset=r["dataset"], subject=r["subject"], run=r["run"], **region))
+    if not args.pilot:
+        return print("Preview: verified", len(data), "runs. No writes.")
+    dest = base / "review"
+    def render(d):
+        os.environ["MPLCONFIGDIR"] = str(d / "mpl")
+        import matplotlib
+        matplotlib.use("Agg")
+        import matplotlib.pyplot as plt
+        write(d / "revisions.json", [m["sha"] for m in meta])
+        table(d / "vmpfc.tsv", data)
+        comparison(d, data, plt)
+        sagittal(d, data, folders, plt)
+    key = signature([digest(__file__), digest(inv / "complete.json"),
+                     [digest(f / "complete.json") for f in folders.values()]])
+    with lock(dest):
+        transaction(dest / f"older-{args.older_count}", key, render, args.resume)
+
+
+if __name__ == "__main__":
+    main()
