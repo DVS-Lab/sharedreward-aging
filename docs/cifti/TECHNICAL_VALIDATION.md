@@ -67,15 +67,33 @@ tail -n 4 "$out"/technical-original-*.nohup
 tail -n 4 "$out/technical-adaptive-20261218-133342.nohup"
 ```
 
-Original run started 13:24, wrapper PID 3381140, Python 3381141. Adaptive
-wrapper 3392187 waits on that process, then requires the sealed pooled descriptive
-result and four phase L2 receipts. Two earlier dependency wrappers exited before
-any adaptive work: pidwait required a regular pidfile; the imaging Python lacks
-pidfd_open. The active waiter uses /usr/bin/python3 only for pidfd polling.
-Do not launch a second copy. Do not infer success from an empty process list.
-The independent volume replay is in derivatives/volumetric-replay/cooper-check-20261218-131459
-and its adjacent .nohup file. At handoff preparation the original variant and
-volume replay were still running; adaptive was queued, not yet verified.
+### Verified original variant (18 December 2026, 16:35 Eastern check)
+
+All original receipts passed the read-only audit. Median run residual FWHM is
+estimated on the left and right cortical meshes in mm, not an added kernel.
+
+| Family | L1 runs | L2 people (two-run / single) | Residual L / R |
+|---|---:|---:|---:|
+| Pooled full trial | 10 | 6 (4 / 2) | 4.17 / 4.19 |
+| RF1 phase-resolved | 7 | 4 (3 / 1) | 4.12 / 4.14 |
+
+Full-trial residual medians by dataset were 4.20 / 4.29 (three older runs)
+and 4.13 / 4.14 (seven RF1 runs). The two model families reuse the RF1
+series. They are not 17 independent acquisitions. Original L1 elapsed times
+summed to 101 minutes full trial and 74 minutes phase-resolved.
+
+The pooled descriptive output matched a separate recomputation from the six
+L2 maps. All 22 non-neutral contrasts had 81,734 common locations with
+finite estimates and positive variance; the six neutral slots had zero.
+There was no participant-level inference. The independent volumetric replay
+also passed; see the [numerical check](../COOPER_ANALYSIS_HANDOFF.md#reproduce-without-overwriting).
+
+The adaptive pilot started after the original completed. Follow the
+133342 log above; two earlier dependency wrappers exited before any adaptive
+work. The helper uses /usr/bin/python3 for pidfd polling, not for modeling.
+The first smoothing receipt passed remeasurement with 21/21 components
+within tolerance. This is not yet a ten-run validation. Do not launch a
+second copy or infer success from an empty process list.
 
 After jobs finish, run the read-only verifiers; they require complete receipts:
 

@@ -139,6 +139,15 @@ QC FAMILY-roi.png; don't compare activation and PPI on one numerical scale.
 
 ## Reproduce without overwriting
 
+**Tested on Linux2, 18 December 2026.** The independent 358-person replay
+`derivatives/volumetric-replay/cooper-check-20261218-131459/replay.json`
+passed for `mean_act_cope-10`. The ordered inputs, design.mat and design.con
+matched byte-for-byte. For both signs, maximum absolute differences inside
+the group mask were zero for COPE, VARCOPE and Z. The fitted mask, thresholded
+Z maps and cluster labels also matched voxel-for-voxel with identical affines.
+This tests reproducibility of that model under the recorded provisional mask
+policy; it does not validate other specifications or settle the exclusions.
+
 After the environment block above, run this once per **new** label. Preview checks
 frozen hashes, model specification, matrix and participant order. Execution rechecks
 all retained inputs and common support, stages new adapters, runs one FEAT model,
