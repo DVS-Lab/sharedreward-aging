@@ -51,7 +51,11 @@ or an excluded run just because a directory exists.
 | RF1 | 315 / 581 | 266 / 49 | 285 | 260 / 478 |
 | Pooled | 358 / 663 | 305 / 53 | 318 | 290 / 536 |
 
-The 393-person task-ready pool is not the imaging analysis set. See
+The historical [September pre-QC audit](../logs/records/full-analysis-20260930-203949-441196/final/summary.json)
+covered 744 runs (89 older, 655 RF1) and 393 participants (47 older, 346 RF1).
+All 1,488 L1 and 786 subject-level paths in that audit still resolve as directories,
+including 351 two-run and 42 one-run participants per type. That is a directory
+inventory, **not** current group eligibility or proof every original adapter is unchanged. See
 [ledger](exclusion_ledger.tsv), [summary](../logs/records/exclusion-ledger/summary.tsv),
 `logs/records/exclusion-ledger/{provenance.json,subject-status.tsv,iqr-thresholds.tsv}`
 and `logs/records/analysis-qc-run-level.tsv`. The pending scenarios agree.
@@ -206,7 +210,8 @@ Of 1,516 ROI voxels, the 358-person intersection retains 939 by mask alone, 630
 VS activation retains 117/117. Do not substitute a frequency threshold for actual
 model support or infer a new participant exclusion from this diagnostic.
 
-**CIFTI pilot only.** [Operational guide](cifti/README.md).
+**CIFTI pilot only.** [Technical validation, commands and PALM results](cifti/TECHNICAL_VALIDATION.md)
+• [Original operational guide](cifti/README.md).
 Under `derivatives/cifti-pilot/engineering-v3/review/` see v2-older-2/vmpfc.tsv
 and vmpfc.png, signal-2/signal.tsv and baseline-2/{summary.tsv,cortex.png}.
 Six selected people, ten retained runs. Medians across runs, not cohort estimates:
