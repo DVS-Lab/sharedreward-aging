@@ -53,8 +53,8 @@ def exercise(out,fixture,octave,palm,image):
             mask=nb.load(d/"mask.nii").get_fdata().squeeze()>0
             if side=="volume":
                 check(not mask[5:8].any(),"label bridge")
-            statement=(f"addpath(genpath('{image}/lib/x86_64-linux-gnu/octave/packages')); "
-                       f"addpath(genpath('{image}/share/octave/packages')); addpath('{palm}'); "
+            statement=(f"pkg('local_list','{image.parent}/palm-registry'); "
+                       f"pkg('load','image','statistics'); addpath('{palm}'); "
                        "cc=bwconncomp(true(3,3,3)); assert(cc.Connectivity==26); "
                        "palm("+",".join(repr(a) for a in args)+");")
             lib=octave/"lib/x86_64-linux-gnu"
@@ -85,7 +85,7 @@ def main():
     octave=runtime/"tree/usr"
     image=runtime/"image/usr"
     palm=Path("/ZPOOL/data/tools/palm-alpha119")
-    files=[Path(__file__),octave/"bin/octave-cli",*image.rglob("bwconncomp.oct"),
+    files=[Path(__file__),image.parent/"palm-registry",octave/"bin/octave-cli",*image.rglob("bwconncomp.oct"),
            *runtime.rglob("*.deb"),*palm.glob("*.m")]
     fixture=base/"synthetic-l3"
     dest=base/"octave-synthetic"
