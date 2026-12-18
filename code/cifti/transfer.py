@@ -20,7 +20,6 @@ from pathlib import Path
 def require(ok,error):
     if not ok:sys.exit(error)
 base=Path('/ZPOOL/data/projects')
-os.umask(0o077)
 plans=[]
 for name in ['rf1-sra-sharedreward','sharedreward-aging']:
     r=base/name

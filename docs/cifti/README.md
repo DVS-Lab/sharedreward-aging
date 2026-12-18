@@ -1,5 +1,19 @@
 # Shared Reward CIFTI activation • bounded engineering handoff
 
+### Linux2 collaboration
+
+See [AGENTS.md](../../AGENTS.md). Private means off GitHub, not owner-only.
+Use the lab login shell and check its inherited umask before launching. Keep
+sensitive scratch and secrets separate from published outputs. Do not copy
+modes from a workstation. Use Git fast-forwards for code updates.
+
+The RF1 `code/cifti/permission-compat.json` table maps **only** the exact file
+hashes of the audited permissions patch to prior computation keys (RF1
+`51cf68f4`, aging `da4ddb7e`). `source_sha256` records actual source hashes in
+new project metadata. A further edit uses its own digest. All data, container,
+configuration and result checks remain in force. Do not regenerate the table
+to bypass stale inputs or rewrite an old completion receipt.
+
 ## Linux2 • engineering-v3 • updated 2026-12-18
 
 Both Linux2 main trees were clean before transfer: RF1 9a9ce1e414fc5d39ddfd74d9f1ada086c68c27e4, aging edda83a3597e8d1f168abf11ba000fe55318939c. Only code/cifti, tests/cifti, docs/cifti and ignored derivatives/cifti-pilot. No new FEAT-named directories. Production searches are scoped to FSL, fMRIPrep or harmonized trees. Never commit the derivatives or private run logs. No automatic push.
@@ -38,7 +52,7 @@ export FSLDIR=/usr/local/fsl
 export PATH="$FSLDIR/share/fsl/bin:$PATH"
 export OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 FSLSUB_PARALLEL=1
 export PYTHONDONTWRITEBYTECODE=1
-umask 077
+umask  # inspect the inherited session value (usually 0000 on Linux2)
 aging=/ZPOOL/data/projects/sharedreward-aging
 rfroot=/ZPOOL/data/projects/rf1-sra-sharedreward
 out="$aging/derivatives/cifti-pilot/engineering-v3"
@@ -73,8 +87,8 @@ For long commands use this helper after inventory, one stage per repo at a time.
 detach_sr() {
   local log
   [[ -d "$out" && "$(realpath "$out")" == "$out" ]] || return 1
-  log=$(mktemp "$out/job-XXXXXXXX.nohup") || return 1
-  nohup setsid -f -w "$@" >"$log" 2>&1 </dev/null &
+  log="$out/job-$(date +%Y%m%d-%H%M%S)-$BASHPID-$RANDOM.nohup"
+  ( set -o noclobber; exec nohup setsid -f -w "$@" >"$log" 2>&1 </dev/null ) &
   printf 'Monitor PID %s, log %s\n' "$!" "$log"
 }
 # Already launched; for a fresh, reviewed first pilot only:

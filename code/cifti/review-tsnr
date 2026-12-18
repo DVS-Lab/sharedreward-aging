@@ -11,7 +11,7 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT.parent / "rf1-sra-sharedreward/code/cifti"))
-from guards import (RF, BASE, check, digest, location, lock, project, rows, signature, table,
+from guards import (RF, computation_digest, BASE, check, digest, location, lock, project, rows, signature, table,
                     transaction, verified, write)
 
 
@@ -55,7 +55,6 @@ def main():
     p.add_argument("--pilot", action="store_true")
     p.add_argument("--resume", action="store_true")
     args = p.parse_args()
-    os.umask(0o077)
     cfg = json.loads(args.config.read_text())
     check(Path(cfg["rf1_root"]) == RF == BASE / "rf1-sra-sharedreward" and
           ROOT == BASE / "sharedreward-aging", "Linux2 pilot only")
@@ -64,7 +63,7 @@ def main():
     dest = base / "review"
     report = dest / f"v2-older-{args.older_count}"
     verified(report)
-    source = [digest(__file__), digest(report / "complete.json")]
+    source = [computation_digest(__file__), digest(report / "complete.json")]
     data = []
     for r in rows(report / "vmpfc.tsv"):
         u = r["unit"]

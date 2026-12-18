@@ -358,7 +358,16 @@ def preprocess(s, db, cfg, env, w, reviewed):
     )
     tf = Path(cfg["templateflow"])
     check(not any(x.is_symlink() for x in tf.rglob("*")), "review linked cache files")
-    shutil.copytree(tf, w / "templateflow")
+    # copytree also imports the cache owner's permissions, including on directories.
+    cache = w / "templateflow"
+    cache.mkdir()
+    for src in tf.rglob("*"):
+        dest = cache / src.relative_to(tf)
+        if src.is_dir():
+            dest.mkdir(parents=True, exist_ok=True)
+        else:
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(src, dest, follow_symlinks=False)
     start = time.monotonic()
     run(plan(s, cfg, w), w)
     report = w / f"prep/sub-{s}.html"

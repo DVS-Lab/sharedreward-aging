@@ -14,7 +14,7 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[2]
 HERE = ROOT / "code/cifti"
 sys.path[:0] = [str(ROOT.parent / "rf1-sra-sharedreward/code/cifti"), str(HERE)]
-from guards import (RF, BASE, check, digest, location, lock, project, rows, signature, table,
+from guards import (RF, computation_digest, BASE, check, digest, location, lock, project, rows, signature, table,
                     transaction, verified, write)
 from cohort import KEEP, resolve
 from dense import LEFT, RIGHT, axes, components, estimate, fingerprint, quality
@@ -183,7 +183,6 @@ def main():
     p.add_argument("--pilot", action="store_true")
     p.add_argument("--resume", action="store_true")
     args = p.parse_args()
-    os.umask(0o077)
     cfg = json.loads(args.config.read_text())
     check(Path(cfg["rf1_root"]) == RF == BASE / "rf1-sra-sharedreward" and
           ROOT == BASE / "sharedreward-aging" and cfg["seed"] == 20261217, "Linux2 pilot only")
@@ -193,7 +192,7 @@ def main():
     if not args.pilot:
         return print("Verified inputs for", len(jobs), "retained runs; no writes.")
     dest = base / "review"
-    key = signature([versions, digest(__file__), digest(HERE / "review-pilot"), [m["code"] for m in meta]])
+    key = signature([versions, computation_digest(__file__), computation_digest(HERE / "review-pilot"), [m["code"] for m in meta]])
 
     def render(d):
         data = []

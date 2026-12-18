@@ -13,7 +13,7 @@ import nibabel as nb
 ROOT = Path(__file__).resolve().parents[2]
 LIB = ROOT.parent / "rf1-sra-sharedreward/code/cifti"
 sys.path[:0] = [str(LIB), str(ROOT / "code/cifti"), str(ROOT / "code")]
-from guards import (RF, BASE, check, digest, location, lock, project, rows, signature, transaction,
+from guards import (RF, computation_digest, BASE, check, digest, location, lock, project, rows, signature, transaction,
                     verified, write)
 from inspect_runs import unit, surfaces
 from dense import LEFT, RIGHT, coverage
@@ -73,7 +73,6 @@ def main():
     p.add_argument("--pilot", action="store_true")
     p.add_argument("--resume", action="store_true")
     args = p.parse_args()
-    os.umask(0o077)
     cfg = json.loads(args.config.read_text())
     check(Path(cfg["rf1_root"]) == RF == BASE / "rf1-sra-sharedreward" and
           ROOT == BASE / "sharedreward-aging" and cfg["seed"] == 20261217, "Linux2 pilot only")
@@ -105,8 +104,9 @@ def main():
         jobs.append((r, sources(w, r)))
     if not args.pilot:
         return print("Verified inputs, no writes; selected runs:", len(jobs))
-    code = [digest(f) for f in [__file__, LIB / "ribbon-proxy", LIB / "wb_command",
-            proxy["SIF"], inv / "complete.json", cert / "complete.json"]]
+    code = [computation_digest(__file__), computation_digest(LIB / "ribbon-proxy"),
+            digest(LIB / "wb_command"), digest(proxy["SIF"]),
+            digest(inv / "complete.json"), digest(cert / "complete.json")]
     # Independent lock: this only reads certified, immutable reconstructions.
     dest = base / "ribbon-proxy"
     with lock(dest):

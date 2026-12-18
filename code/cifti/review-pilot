@@ -13,7 +13,7 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[2]
 LIB = ROOT.parent / "rf1-sra-sharedreward/code/cifti"
 sys.path[:0] = [str(LIB), str(ROOT / "code/cifti")]
-from guards import (RF, BASE, check, digest, location, lock, project, rows, signature, transaction,
+from guards import (RF, computation_digest, BASE, check, digest, location, lock, project, rows, signature, transaction,
                     verified, table, write)
 from inspect_runs import unit
 from cohort import KEEP, resolve
@@ -193,7 +193,6 @@ def main():
     p.add_argument("--pilot", action="store_true")
     p.add_argument("--resume", action="store_true")
     args = p.parse_args()
-    os.umask(0o077)
     cfg = json.loads(args.config.read_text())
     check(Path(cfg["rf1_root"]) == RF == BASE / "rf1-sra-sharedreward" and
           ROOT == BASE / "sharedreward-aging" and cfg["seed"] == 20261217, "Linux2 pilot only")
@@ -237,7 +236,7 @@ def main():
         comparison(d, data, plt)
         for dataset in sorted({r["dataset"] for r in data}):
             sagittal(d, data, folders, plt, dataset)
-    key = signature([digest(__file__), hashes, digest(inv / "complete.json"),
+    key = signature([computation_digest(__file__), hashes, digest(inv / "complete.json"),
                      [digest(f / "complete.json") for f in folders.values()]])
     with lock(dest):
         transaction(dest / f"v2-older-{args.older_count}", key, render, args.resume)
