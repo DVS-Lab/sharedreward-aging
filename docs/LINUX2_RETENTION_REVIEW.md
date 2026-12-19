@@ -151,10 +151,12 @@ These sizes are context, not cleanup estimates.
 
 No direct references to the comparison trees were found in the retained
 L1/L2 tables, Cooper result index or RF1 phase-resolved L1 table inspected.
-The symlink scan covered `derivatives`, `work`, `resources`, `masks`,
+The symlink scan targeted `derivatives`, `work`, `resources`, `masks`,
 `templates` and `code` where present under A and R. In A, only the 24
-internal normalized BOLD links resolved into the reviewed trees. This is
-not a search of every external consumer or of paths in every arbitrary script.
+internal normalized BOLD links among 38,183 links resolved into the reviewed
+trees. **R link review pending:** the read-only scan was still traversing
+the RF1 FEAT tree at publication. Confirm its results before any cleanup.
+This is not a search of every external consumer or path in arbitrary scripts.
 The pilot and SUSAN files listed in the inventory are untracked, standalone
 regular files. Process visibility was incomplete across accounts; no
 snapshot of open files can certify future inactivity. Before any action
