@@ -55,6 +55,13 @@ cat "$dest/comparison/complete.json"
 column -ts $'\t' "$dest/comparison/summary.tsv"
 ```
 
+The [technical plot](../code/plot_fd05_components.py) uses the aggregate
+summary only. For a new copy choose an unused output filename:
+
+```bash
+python -B code/plot_fd05_components.py "$dest/comparison/summary.tsv" "$dest/precision-copy.png"
+```
+
 ## How to read the comparison
 
 The [evaluator](../code/evaluate_fd05.py) checks fit fingerprints and all
