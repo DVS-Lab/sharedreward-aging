@@ -1,0 +1,6 @@
+set	project	subtree	basename_pattern	status	regular_files	allocated_bytes	path_size_mtime_sha256
+fd05-pairs-20261218-1946	sharedreward-aging	derivatives/nuisance-pilot/fd05-pairs-20261218-1946	masked.nii.gz	review_intermediate	24	1830562816	bceb6d0cfdaa75227d1edf20d58a1e8a1a07654234eec5c75c42191e69e87fac
+vs-fd05-20261218-2315	sharedreward-aging	derivatives/nuisance-pilot/vs-fd05-20261218-2315	masked.nii.gz	review_intermediate	158	12506429440	f349d3666e7b639f9cde5a4facb7f41de0bd51d3133d2a9ee22906401e0a5cef
+ds003745-present	sharedreward-aging	derivatives/smoothing-validation	*_desc-susanKernelFWHM6_bold.nii.gz	review_regeneration_cost	100	6299747328	de96c1cbe8c2b2abfcf5662bab12a2ae9a960f17c9b8e8ba194aacbdbc77cbdd
+rf1-present	rf1-sra-sharedreward	derivatives/smoothing-validation	*_desc-susanKernelFWHM6_bold.nii.gz	review_regeneration_cost	647	59176034304	481ce7a4732e26f767eb7f7f92234218b7a2ab94d293a7654b57dabf4ec3f2f5
+rf1-newer	rf1-sra-sharedreward	derivatives/smoothing-validation	*_desc-susanKernelFWHM6_bold.nii.gz	hold_newer_inputs	18	1664795136	794c7dbc1d5ddf1c9bf7de4a5263b08cb342c423968ae1d8f022609be5cd822f

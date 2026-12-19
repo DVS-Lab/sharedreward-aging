@@ -1,5 +1,8 @@
 # Expanded VS diagnostic: activation, full trial, COPE 10
 
+**Outcome (19 December 2026):** [Retain the existing specification](NUISANCE_DECISION.md).
+The completed comparison does not need to be rerun.
+
 A bounded nuisance sensitivity check, not new exclusion criteria, production
 models, age effects or a population comparison. See [the arm definitions](FD05_COMPONENTS.md).
 Use one anatomical VS mask (masks/seed-vs.nii.gz), nearest neighbour on the

@@ -5,8 +5,11 @@ The [signed result index](COOPER_RESULTS_INDEX.tsv) is the starting point for gr
 Each row is one **group test**, with the original task COPE, group statistic number, sign,
 sample size, absolute Linux2 paths and model record. Paths are not Mac or GitHub downloads.
 The volume and CIFTI trees are independent. No CIFTI result replaces a volume result.
-The [paired FD > 0.5 mm nuisance pilot](FD05_NUISANCE_PILOT.md) is a separate
-technical comparison. It changes neither the retained lists nor the group inputs.
+
+**19 December update:** [Keep the existing nuisance model](NUISANCE_DECISION.md)
+for full-trial activation and VS-PPI. The FD05 comparisons are diagnostics only:
+use the same retained lists and group inputs. The [storage inventory](LINUX2_RETENTION_REVIEW.md)
+distinguishes the production RF1 TEDANA regressors from experimental images.
 
 ## Open an existing map
 
