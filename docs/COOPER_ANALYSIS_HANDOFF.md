@@ -5,6 +5,8 @@ The [signed result index](COOPER_RESULTS_INDEX.tsv) is the starting point for gr
 Each row is one **group test**, with the original task COPE, group statistic number, sign,
 sample size, absolute Linux2 paths and model record. Paths are not Mac or GitHub downloads.
 The volume and CIFTI trees are independent. No CIFTI result replaces a volume result.
+The [paired FD > 0.5 mm nuisance pilot](FD05_NUISANCE_PILOT.md) is a separate
+technical comparison. It changes neither the retained lists nor the group inputs.
 
 ## Open an existing map
 
