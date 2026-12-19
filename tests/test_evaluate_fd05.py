@@ -1,12 +1,48 @@
 import unittest
+from tempfile import TemporaryDirectory
 from pathlib import Path
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "code"))
-from evaluate_fd05 import comparisons, summary, KINDS, PRIMARY
+from evaluate_fd05 import (
+    comparisons,
+    summary,
+    KINDS,
+    PRIMARY,
+    publish_report,
+    tab,
+    read,
+    sha256,
+)
 
 
 class Groups(unittest.TestCase):
+    def test_receipt_and_recovery(self):
+        for recovery in (False, True):
+            with TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                (root / "plan.json").write_text("{}")
+                d = root / "comparison"
+                seal = d / "complete.json"
+                data = {"runs.tsv": [dict(a=1), dict(a=2)]}
+                if recovery:
+                    d.mkdir()
+                    tab(d / "runs.tsv", list(reversed(data["runs.tsv"])))
+                    before = sha256(d / "runs.tsv")
+                    with self.assertRaises(ValueError):
+                        publish_report(
+                            root, {"runs.tsv": [dict(a=1), dict(a=1)]}, {}, True
+                        )
+                    self.assertFalse(seal.exists())
+                publish_report(root, data, {}, recovery)
+                self.assertEqual(
+                    read(seal)["reports"]["runs.tsv"], sha256(d / "runs.tsv")
+                )
+                if recovery:
+                    self.assertEqual(before, sha256(d / "runs.tsv"))
+                with self.assertRaises(ValueError):
+                    publish_report(root, data, {}, True)
+
     def test_conditional_comparisons(self):
         self.assertEqual(
             comparisons("ds003745"),

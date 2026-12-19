@@ -4,6 +4,7 @@ import argparse
 from concurrent.futures import ThreadPoolExecutor
 import fcntl
 from pathlib import Path
+from tempfile import TemporaryDirectory
 import time
 
 import nibabel as nib
@@ -338,9 +339,59 @@ def ready(root, pair, kind):
     )
 
 
+def publish_report(root, tables, masks, verify_unsealed=False):
+    report = root / "comparison"
+    if verify_unsealed:
+        require(report.is_dir() and report.resolve() == report, "bad report path")
+        require(
+            {p.name for p in report.iterdir()} == set(tables), "unexpected report files"
+        )
+        # Completion order can differ between runs. Compare entire records,
+        # including multiplicity, without changing the original tables.
+        with TemporaryDirectory(dir=root) as scratch:
+            for name, data in tables.items():
+                old, new = report / name, Path(scratch) / name
+                require(old.is_file() and not old.is_symlink(), "bad table path")
+                tab(new, data)
+                require(
+                    sorted(new.read_bytes().splitlines())
+                    == sorted(old.read_bytes().splitlines()),
+                    f"recomputed rows differ: {name}",
+                )
+    else:
+        report.mkdir()
+        for name, data in tables.items():
+            tab(report / name, data)
+    require(not (report / "complete.json").exists(), "already completed")
+    base.save(
+        report / "complete.json",
+        dict(
+            status="passed",
+            plan=sha256(root / "plan.json"),
+            verified_unsealed=verify_unsealed,
+            code={
+                f: sha256(ROOT / "code" / f)
+                for f in (
+                    "ablate_fd05.py",
+                    "evaluate_fd05.py",
+                    "compare_fd05.py",
+                    "roi_fd05.py",
+                )
+            },
+            masks=masks,
+            reports={n: sha256(report / n) for n in tables},
+        ),
+    )
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--label", required=True)
+    p.add_argument(
+        "--verify-unsealed",
+        action="store_true",
+        help="Recompute and compare every row before sealing an interrupted report.",
+    )
     p.add_argument("--jobs", type=int, choices=range(1, 9), default=4)
     p.add_argument("--wait-minutes", type=int, choices=range(0, 121), default=0)
     args = p.parse_args()
@@ -348,7 +399,11 @@ def main():
     report = root / "comparison"
     with (root / ".comparison.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        require(not report.exists(), "choose an unpublished comparison")
+        require(
+            report.exists() == args.verify_unsealed
+            and not (report / "complete.json").exists(),
+            "choose an unpublished comparison or verify existing unsealed tables",
+        )
         checks = load_checks(root)
         masks = {k: sha256(ROOT / "masks" / n) for k, n in ROI_FILES.items()}
         tasks = [
@@ -388,31 +443,16 @@ def main():
             and masks == {k: sha256(ROOT / "masks" / n) for k, n in ROI_FILES.items()},
             "inputs changed",
         )
-        report.mkdir()
-        for f, data in (
-            ("summary", groups),
-            ("runs", runs),
-            ("contrasts", contrasts),
-            ("repeat", repeats),
-        ):
-            tab(report / (f + ".tsv"), data)
-        save(
-            report / "complete.json",
-            dict(
-                status="passed",
-                plan=sha256(root / "plan.json"),
-                code={
-                    f: sha256(ROOT / "code" / f)
-                    for f in (
-                        "ablate_fd05.py",
-                        "evaluate_fd05.py",
-                        "compare_fd05.py",
-                        "roi_fd05.py",
-                    )
-                },
-                masks=masks,
-                reports={f.name: sha256(f) for f in report.glob("*.tsv")},
-            ),
+        publish_report(
+            root,
+            {
+                "summary.tsv": groups,
+                "runs.tsv": runs,
+                "contrasts.tsv": contrasts,
+                "repeat.tsv": repeats,
+            },
+            masks,
+            args.verify_unsealed,
         )
         print(
             "PASS: verified inputs, original FD05 bridge, 288 paired run comparisons and 3168 cross-run checks."
