@@ -235,4 +235,9 @@ run-specific; it is not directly comparable to the volumetric group intersection
 Nonzero signal after projection does not establish sampling before filling.
 Newer older-dataset reconstructions have different aCompCor estimates; distinguish
 frozen design replication from adopting nuisance regressors from new preprocessing.
-No CIFTI cohort release, hypothesis testing or final smoothing target is implied.
+Both original and adaptive CIFTI variants passed the [bounded validation](cifti/TECHNICAL_VALIDATION.md#verified-adaptive-variant-18-december-2026-evening-eastern-check):
+10 full-trial L1 runs / 6 L2 participants, 7 RF1 phase L1 runs / 4 L2
+participants and a six-person descriptive common mask. The 5 mm series
+test met tolerance in 206/210 components; four were already above it.
+Residual smoothness still differed between datasets. No CIFTI cohort
+release, hypothesis testing or final smoothing target is implied.

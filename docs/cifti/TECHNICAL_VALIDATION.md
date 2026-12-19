@@ -88,14 +88,40 @@ finite estimates and positive variance; the six neutral slots had zero.
 There was no participant-level inference. The independent volumetric replay
 also passed; see the [numerical check](../COOPER_ANALYSIS_HANDOFF.md#reproduce-without-overwriting).
 
-The adaptive pilot started after the original completed. Follow the
-133342 log above; two earlier dependency wrappers exited before any adaptive
-work. The helper uses /usr/bin/python3 for pidfd polling, not for modeling.
-The first smoothing receipt passed remeasurement with 21/21 components
-within tolerance. This is not yet a ten-run validation. Do not launch a
-second copy or infer success from an empty process list.
+### Verified adaptive variant (18 December 2026, evening Eastern check)
 
-After jobs finish, run the read-only verifiers; they require complete receipts:
+Both variants passed the read-only verifier. The 133342 launcher completed;
+two earlier dependency wrappers stopped before adaptive work. No relaunch
+is needed. The frozen nuisance matrices were unchanged for both variants.
+Both full-trial and RF1 phase-resolved models have the same L1/L2 counts as
+the original table above. The adaptive six-person descriptive means matched
+independent recomputation, with 81,734 common locations for each of the 22
+non-neutral contrasts and none in the six ignored slots. No inferential L3.
+
+Median cortical FWHM by run, left / right in mm, on the technical support
+mask. Achieved smoothness is remeasured on the series **before** the fit;
+residual estimates are **after** FILM. The 5 mm test applies only to the former.
+
+| Dataset | Runs | Original series | Adaptive series | Adaptive full-trial residual |
+|---|---:|---:|---:|---:|
+| ds003745 | 3 | 4.04 / 4.10 | 4.96 / 4.97 | 5.11 / 5.18 |
+| RF1 | 7 | 4.88 / 5.22 | 4.88 / 5.22 | 4.24 / 4.32 |
+| Pooled | 10 | 4.19 / 4.31 | 4.92 / 4.98 | 4.36 / 4.44 |
+
+RF1 adaptive phase-resolved residual medians: 4.25 / 4.33 mm. Across 21
+components per run, 206/210 were within 5 ± 0.35 mm (63/63 older, 143/147
+RF1). Four RF1 components were already above tolerance (two cortical and
+two amygdala measurements); they passed through unchanged with zero
+kernel. None were unreliable or failed to converge. A passing technical
+check does **not** imply matched residual smoothness between datasets.
+The table uses the technical mask, not the earlier review mask in the
+handoff. Neither defines final coverage or a production smoothing policy.
+
+POSIX mode checks for Cooper passed on both technical-v1 trees (file
+read/write and directory read/write/traverse), the replay receipt and
+the volumetric index including lower levels. This was not a login test.
+
+To inspect the completed jobs, run the read-only verifiers:
 
 ```bash
 python -B code/cifti/check-technical --variant original
