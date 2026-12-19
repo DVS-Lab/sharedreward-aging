@@ -20,7 +20,7 @@ class Groups(unittest.TestCase):
     def test_receipt_and_recovery(self):
         for recovery in (False, True):
             with TemporaryDirectory() as tmp:
-                root = Path(tmp)
+                root = Path(tmp).resolve()
                 (root / "plan.json").write_text("{}")
                 d = root / "comparison"
                 seal = d / "complete.json"

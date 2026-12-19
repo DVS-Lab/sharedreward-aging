@@ -42,11 +42,20 @@ The following inspection is read-only with respect to scientific outputs.
 cd /ZPOOL/data/projects/sharedreward-aging
 abc=fd05-abc-20261218-2129
 dest=derivatives/nuisance-pilot/$abc
-tail -n 6 "$dest.nohup" "$dest-evaluate.nohup"
+tail -n 6 "$dest.nohup" "$dest-evaluate.nohup" "$dest-evaluate-verify.nohup"
 find "$dest" -name verified.json | wc -l
 ```
 
-Require the fitting log's final PASS, the evaluation PASS and the
+For this label the original evaluator stopped after writing its four TSVs,
+before creating its completion receipt (missing save function). The
+`-evaluate-verify.nohup` log is the authoritative evaluation check. The
+corrected evaluator's `--verify-unsealed` mode recomputes all metrics from
+the existing fits, checks the original FD05 summaries and requires the
+exact same rows, including multiplicity, in each existing TSV before
+publishing a missing receipt. It never rewrites a table or replaces a
+receipt. Fresh runs use the normal evaluator without that option.
+
+Require the fitting log's final PASS, the verification PASS and the
 report receipt. Only after the workers have finished:
 
 ```bash
