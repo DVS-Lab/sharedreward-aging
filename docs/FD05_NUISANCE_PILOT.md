@@ -1,5 +1,7 @@
 # Paired nuisance pilot: full-trial volumetric activation and VS-PPI
 
+Follow-up: [A/B/C component comparison](FD05_COMPONENTS.md), using the same inputs.
+
 Technical comparison only. No change to production confounds, exclusions,
 BOLD, seed time series, CIFTI work, higher-level analyses or approved models.
 Linux2 project root: `/ZPOOL/data/projects/sharedreward-aging`.
